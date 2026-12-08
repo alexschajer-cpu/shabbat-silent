@@ -1,0 +1,78 @@
+package app.shabbatsilent
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import app.shabbatsilent.engine.Plan
+import app.shabbatsilent.engine.SchedulePlanner
+import app.shabbatsilent.engine.Settings
+import app.shabbatsilent.engine.ShabbatWindows
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * Brings the system in line with the plan: switches the mode and sets the next alarm.
+ * Called on every wake-up (alarm, boot, time change, daily check, app opened). It is safe
+ * to call any number of times.
+ */
+object Scheduler {
+
+    /**
+     * Without the exact-alarm permission Android may deliver alarms late, so the start alarm
+     * is set this much early. Turning on a few minutes early is the safe direction.
+     */
+    private val INEXACT_EARLY_START: Duration = Duration.ofMinutes(10)
+
+    /**
+     * @param force re-send the "on" state even if it was sent before. Used after a reboot or
+     *   app update, when the system may have forgotten it.
+     */
+    fun run(context: Context, force: Boolean = false): Plan {
+        val app = context.applicationContext
+        val prefs = AppPrefs(app)
+        val mode = ShabbatMode(app)
+        val alarms = app.getSystemService(AlarmManager::class.java)
+        val exact = alarms.canScheduleExactAlarms()
+
+        val plan = plan(app)
+        if (!plan.testing) prefs.testUntil = null
+
+        if (mode.hasAccess) {
+            val changed = plan.active != mode.lastSetActive
+            if (changed || (force && plan.active)) mode.setActive(plan.active)
+        }
+        setAlarm(app, alarms, plan.wakeAt, exact)
+        Log.i(TAG, "active=${plan.active} wakeAt=${plan.wakeAt} exact=$exact force=$force")
+        return plan
+    }
+
+    /** The current plan, without changing anything. */
+    fun plan(context: Context): Plan {
+        val prefs = AppPrefs(context)
+        val now = Instant.now()
+        val exact = context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+        return SchedulePlanner.plan(
+            now = now,
+            result = ShabbatWindows.next(now, prefs.place, Settings()),
+            enabled = prefs.automatic,
+            testUntil = prefs.testUntil,
+            earlyStart = if (exact) Duration.ZERO else INEXACT_EARLY_START,
+        )
+    }
+
+    private fun setAlarm(context: Context, alarms: AlarmManager, at: Instant?, exact: Boolean) {
+        val intent = PendingIntent.getBroadcast(
+            context, 0, Intent(context, AlarmReceiver::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        when {
+            at == null -> alarms.cancel(intent)
+            exact -> alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), intent)
+            else -> alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), intent)
+        }
+    }
+
+    private const val TAG = "ShabbatScheduler"
+}

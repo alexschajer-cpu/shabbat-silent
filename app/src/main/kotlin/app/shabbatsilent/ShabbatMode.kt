@@ -32,6 +32,12 @@ class ShabbatMode(private val context: Context) {
     val ruleId: String?
         get() = prefs.getString(KEY_RULE_ID, null)?.takeIf { hasAccess && nm.getAutomaticZenRule(it) != null }
 
+    /**
+     * The state this app last asked the system for. The scheduler only sends a change when
+     * this differs, so it never fights a user who switched the mode by hand in Quick Settings.
+     */
+    val lastSetActive: Boolean get() = prefs.getBoolean(KEY_ACTIVE, false)
+
     /** True while the mode is on. */
     val isActive: Boolean
         get() {

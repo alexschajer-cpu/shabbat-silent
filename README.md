@@ -9,7 +9,17 @@ to havdalah, calculated for the device's location. Yom Tov included.
   the current time. No Android dependencies; fully unit tested.
 - `app/`: the Android app (`app.shabbatsilent`, Android 12+). Creates its own system
   "Shabbat" mode (`AutomaticZenRule`) with a candle icon shown in the status bar and
-  Quick Settings while it's on. Scheduling, location and settings are still to come.
+  Quick Settings while it's on. Switches automatically at candle lighting and havdalah
+  (exact alarms, re-planned after reboots and time changes, plus a daily self-check).
+  Location and settings are still to come; times are for London until then.
+
+## How scheduling works
+
+The app never tracks where it is in the week. Every wake-up (alarm, reboot, time or time
+zone change, app update, daily check, app opened) asks `SchedulePlanner` what should be
+true right now and when to wake next, then makes it so. A missed or duplicate wake-up
+corrects itself at the next one. The app only sends the system a state change when its
+plan changes, so it never overrides someone who switched the mode by hand.
 
 ## Engine behaviour
 
