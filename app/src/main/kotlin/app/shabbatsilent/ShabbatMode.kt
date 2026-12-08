@@ -66,6 +66,7 @@ class ShabbatMode(private val context: Context) {
         prefs.edit {
             putString(KEY_RULE_ID, id)
             putBoolean(KEY_ACTIVE, false)
+            remove(KEY_NAME)
         }
         return id
     }
@@ -79,9 +80,10 @@ class ShabbatMode(private val context: Context) {
     }
 
     /**
-     * Changes the line shown under the mode's name in Quick Settings and Settings > Modes
-     * (Android 15+). Reads the rule back first and changes only the description, so the
-     * user's own choices (people, apps, alarms) are kept.
+     * Sets the mode's name (e.g. "Shabbat Miketz") and the line shown under it in Quick
+     * Settings and Settings > Modes (Android 15+). Reads the rule back first and changes only
+     * these two, so the user's own choices (people, apps, alarms) are kept. If the user has
+     * renamed the mode, their name is kept.
      *
      * Careful: Android forgets the on/off state the app last sent whenever the app updates
      * its mode, so the mode drops to off (unless the user switched it on by hand). Call
@@ -89,12 +91,18 @@ class ShabbatMode(private val context: Context) {
      *
      * @return true if the rule was updated.
      */
-    fun setDescription(text: String): Boolean {
+    fun setLabels(name: String, description: String): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return false
         val id = ruleId ?: return false
         val rule = nm.getAutomaticZenRule(id) ?: return false
-        if (rule.triggerDescription == text) return false
-        nm.updateAutomaticZenRule(id, AutomaticZenRule.Builder(rule).setTriggerDescription(text).build())
+        // A name that isn't the last one the app set means the user renamed the mode.
+        val ourName = prefs.getString(KEY_NAME, null) ?: context.getString(R.string.mode_name)
+        val newName = if (rule.name == ourName) name else rule.name
+        if (rule.name == newName && rule.triggerDescription == description) return false
+        nm.updateAutomaticZenRule(
+            id, AutomaticZenRule.Builder(rule).setName(newName).setTriggerDescription(description).build(),
+        )
+        if (newName == name) prefs.edit { putString(KEY_NAME, name) }
         return true
     }
 
@@ -174,6 +182,7 @@ class ShabbatMode(private val context: Context) {
     companion object {
         private const val KEY_RULE_ID = "rule_id"
         private const val KEY_ACTIVE = "active"
+        private const val KEY_NAME = "name"
         private val CONDITION_ID: Uri = "condition://app.shabbatsilent/shabbat".toUri()
 
         /** Shown in the status bar and Quick Settings while the mode is on. */

@@ -92,6 +92,8 @@ private data class UiState(
     /** "Allow Shabbat mode" is switched off in system settings. */
     val disabledInSettings: Boolean,
     val log: List<EventLog.Entry>,
+    /** The coming or current window's name, e.g. "Shabbat Miketz". */
+    val title: String,
 ) {
     /** On, but not because of Shabbat Silent: someone turned it on in Quick Settings. */
     val manuallyOn: Boolean
@@ -114,6 +116,7 @@ private fun load(context: Context, apply: Boolean): UiState {
         automatic = prefs.automatic,
         modeOn = ShabbatMode(context).isActive,
         log = EventLog(context).entries(),
+        title = Scheduler.title(context, plan),
         plan = plan,
         placeName = place?.name,
         placeSource = prefs.placeSource,
@@ -340,13 +343,16 @@ private fun StatusCard(ui: UiState) {
                 window == null -> {}
                 ui.manuallyOff ->
                     Text("You turned it off. It stays off until havdalah at ${window.end.fmt(dayTime)}.")
-                plan.active -> Text("Until havdalah: ${window.end.fmt(dayTime)}")
+                plan.active -> {
+                    Text(ui.title, fontWeight = FontWeight.Bold)
+                    Text("Until havdalah: ${window.end.fmt(dayTime)}")
+                }
                 else -> {
                     if (ui.manuallyOn) {
                         Text("It was turned on by hand, not by Shabbat Silent. To turn it off, tap Shabbat in Quick Settings.")
                     }
                     if (!ui.automatic) Text("\"Silence phone on Shabbat\" is off, so it won't turn on by itself.")
-                    Text("Next Shabbat", fontWeight = FontWeight.Bold)
+                    Text("Next: ${ui.title}", fontWeight = FontWeight.Bold)
                     Text("Candle lighting: ${window.start.fmt(dayTime)}")
                     Text("Havdalah: ${window.end.fmt(dayTime)}")
                 }
