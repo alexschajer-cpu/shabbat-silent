@@ -88,7 +88,18 @@ private data class UiState(
     val lockedPlaceName: String?,
     val zoneMismatch: Boolean,
     val offerTravelReminders: Boolean,
-)
+    /** "Allow Shabbat mode" is switched off in system settings. */
+    val disabledInSettings: Boolean,
+) {
+    /** On, but not because of Shabbat Silent: someone turned it on in Quick Settings. */
+    val manuallyOn: Boolean
+        get() = modeOn && !plan.active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+    /** Should be on, but someone turned it off in Quick Settings. */
+    val manuallyOff: Boolean
+        get() = !modeOn && plan.active && !disabledInSettings &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+}
 
 /** @param apply also bring the system in line (switch the mode, set the alarm). */
 private fun load(context: Context, apply: Boolean): UiState {
@@ -107,6 +118,7 @@ private fun load(context: Context, apply: Boolean): UiState {
         lockedPlaceName = prefs.lockedPlaceName?.takeIf { plan.active && it != place?.name },
         zoneMismatch = TravelNotifier.mismatch(context),
         offerTravelReminders = place != null && !TravelNotifier.canNotify(context) && !prefs.travelRemindersDismissed,
+        disabledInSettings = ShabbatMode(context).disabledInSettings,
     )
 }
 
@@ -206,6 +218,7 @@ private fun MainScreen() {
                 onChooseCity = { pickingCity = true },
             )
         }
+        if (ui.disabledInSettings) DisabledInSettingsCard()
         if (ui.placeName != null) StatusCard(ui)
         PlaceCard(
             placeName = ui.placeName,
@@ -293,11 +306,14 @@ private fun StatusCard(ui: UiState) {
                     },
                 )
                 window == null -> {}
-                plan.active && !on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
+                ui.manuallyOff ->
                     Text("You turned it off. It stays off until havdalah at ${window.end.fmt(dayTime)}.")
                 plan.active -> Text("Until havdalah: ${window.end.fmt(dayTime)}")
                 else -> {
-                    if (!ui.automatic) Text("Automatic switching is off.")
+                    if (ui.manuallyOn) {
+                        Text("It was turned on by hand, not by Shabbat Silent. To turn it off, tap Shabbat in Quick Settings.")
+                    }
+                    if (!ui.automatic) Text("\"Silence phone on Shabbat\" is off, so it won't turn on by itself.")
                     Text("Next Shabbat", fontWeight = FontWeight.Bold)
                     Text("Candle lighting: ${window.start.fmt(dayTime)}")
                     Text("Havdalah: ${window.end.fmt(dayTime)}")
@@ -317,6 +333,21 @@ private fun StatusCard(ui: UiState) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DisabledInSettingsCard() {
+    val context = LocalContext.current
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Shabbat mode is switched off in Settings", fontWeight = FontWeight.Bold)
+            Text(
+                "\"Allow Shabbat mode\" is off in your phone's Modes settings, so Shabbat Silent " +
+                    "can't turn it on. Switch it back on to use Shabbat Silent.",
+            )
+            Button(onClick = { ShabbatMode(context).openSettings(context) }) { Text("Open mode settings") }
         }
     }
 }

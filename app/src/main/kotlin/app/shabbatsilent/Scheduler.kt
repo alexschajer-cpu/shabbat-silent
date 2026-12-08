@@ -57,6 +57,7 @@ object Scheduler {
         }
 
         if (mode.hasAccess) {
+            mode.ensureRule() // Recreates the mode if the user deleted it.
             val changed = plan.active != mode.lastSetActive
             if (changed || (force && plan.active)) mode.setActive(plan.active)
         }

@@ -33,6 +33,13 @@ class ShabbatMode(private val context: Context) {
         get() = prefs.getString(KEY_RULE_ID, null)?.takeIf { hasAccess && nm.getAutomaticZenRule(it) != null }
 
     /**
+     * True when the user has switched "Allow Shabbat mode" off in system settings. The rule
+     * then ignores everything this app sends.
+     */
+    val disabledInSettings: Boolean
+        get() = ruleId?.let { nm.getAutomaticZenRule(it)?.isEnabled == false } ?: false
+
+    /**
      * The state this app last asked the system for. The scheduler only sends a change when
      * this differs, so it never fights a user who switched the mode by hand in Quick Settings.
      */
@@ -54,7 +61,12 @@ class ShabbatMode(private val context: Context) {
         if (!hasAccess) return null
         ruleId?.let { return it }
         val id = nm.addAutomaticZenRule(buildRule())
-        prefs.edit { putString(KEY_RULE_ID, id) }
+        // A new rule starts off. Forget what was sent to any old one (deleted by the user, or
+        // removed by Android when Modes access was revoked), so the scheduler sends it again.
+        prefs.edit {
+            putString(KEY_RULE_ID, id)
+            putBoolean(KEY_ACTIVE, false)
+        }
         return id
     }
 
