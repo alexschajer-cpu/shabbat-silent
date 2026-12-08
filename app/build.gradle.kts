@@ -14,8 +14,8 @@ android {
         // Android 12: needed for the exact-alarm permission check (canScheduleExactAlarms).
         minSdk = 31
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.4.0"
+        versionCode = 13
+        versionName = "0.4.1"
     }
 
     buildTypes {

@@ -323,9 +323,8 @@ private fun StatusCard(ui: UiState) {
 
             when {
                 plan.testing && !on -> Text(
-                    "The test runs until ${plan.wakeAt?.fmt(clock)}, but the mode is off. If you turned " +
-                        "it off in Quick Settings, it stays off until then. If you didn't, Android didn't " +
-                        "let Shabbat Silent turn it on: check Recent activity below.",
+                    "The test runs until ${plan.wakeAt?.fmt(clock)}, but the mode is off: Android " +
+                        "didn't let Shabbat Silent turn it on. Check Recent activity below.",
                 )
                 plan.testing -> Text(
                     "Turns off by itself at ${plan.wakeAt?.fmt(clock)}. If it does, the alarms work.",
