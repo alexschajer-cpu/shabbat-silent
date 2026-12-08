@@ -74,7 +74,8 @@ object Scheduler {
         val clock = DateTimeFormatter.ofPattern(time).withZone(ZoneId.systemDefault())
         return when {
             plan.testing && plan.wakeAt != null -> "Test until ${clock.format(plan.wakeAt)}"
-            window == null || !AppPrefs(context).automatic -> context.getString(R.string.mode_trigger_description)
+            !AppPrefs(context).automatic -> context.getString(R.string.mode_paused_description)
+            window == null -> context.getString(R.string.mode_trigger_description)
             plan.active -> "Until ${dayTime.format(window.end)}"
             else -> "${dayTime.format(window.start)} – ${dayTime.format(window.end)}"
         }
