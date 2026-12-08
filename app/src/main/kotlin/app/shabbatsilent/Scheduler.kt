@@ -9,8 +9,10 @@ import app.shabbatsilent.engine.Plan
 import app.shabbatsilent.engine.SchedulePlanner
 import app.shabbatsilent.engine.Settings
 import app.shabbatsilent.engine.ShabbatWindows
+import app.shabbatsilent.engine.WindowResult
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 
 /**
  * Brings the system in line with the plan: switches the mode and sets the next alarm.
@@ -39,6 +41,18 @@ object Scheduler {
         val plan = plan(app)
         if (!plan.testing) prefs.testUntil = null
 
+        // Remember the active window (and whose it was) until it ends.
+        if (plan.active && !plan.testing) {
+            val lock = prefs.lockedWindow
+            if (lock?.start != plan.window?.start || lock?.end != plan.window?.end) {
+                prefs.lockedWindow = plan.window
+                prefs.lockedPlaceName = prefs.place?.name
+            }
+        } else if (!plan.testing) {
+            prefs.lockedWindow = null
+            prefs.lockedPlaceName = null
+        }
+
         if (mode.hasAccess) {
             val changed = plan.active != mode.lastSetActive
             if (changed || (force && plan.active)) mode.setActive(plan.active)
@@ -53,12 +67,19 @@ object Scheduler {
         val prefs = AppPrefs(context)
         val now = Instant.now()
         val exact = context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+        val place = prefs.place
+        val result = if (place != null) {
+            ShabbatWindows.next(now, place, Settings())
+        } else {
+            WindowResult.Unavailable(LocalDate.now(), WindowResult.Reason.NO_PLACE)
+        }
         return SchedulePlanner.plan(
             now = now,
-            result = ShabbatWindows.next(now, prefs.place, Settings()),
+            result = result,
             enabled = prefs.automatic,
             testUntil = prefs.testUntil,
             earlyStart = if (exact) Duration.ZERO else INEXACT_EARLY_START,
+            locked = prefs.lockedWindow,
         )
     }
 

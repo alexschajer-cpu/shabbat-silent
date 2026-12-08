@@ -19,7 +19,11 @@ class SystemEventReceiver : BroadcastReceiver() {
             // Alarms are wiped on reboot, and the system may have forgotten the mode state.
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
                 Scheduler.run(context, force = true)
-            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> {
+                Scheduler.run(context)
+                TravelNotifier.check(context)
+            }
+            Intent.ACTION_TIME_CHANGED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED ->
                 Scheduler.run(context)
         }

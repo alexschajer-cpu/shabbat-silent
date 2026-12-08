@@ -65,5 +65,10 @@ sealed interface WindowResult {
      */
     data class Unavailable(val date: LocalDate, val reason: Reason) : WindowResult
 
-    enum class Reason { NO_SUNSET, NOTHING_IN_RANGE }
+    enum class Reason {
+        NO_SUNSET,
+        NOTHING_IN_RANGE,
+        /** The user hasn't chosen a place yet. */
+        NO_PLACE,
+    }
 }

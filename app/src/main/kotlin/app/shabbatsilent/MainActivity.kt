@@ -1,5 +1,6 @@
 package app.shabbatsilent
 
+import android.Manifest
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
@@ -7,7 +8,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +53,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.shabbatsilent.engine.Plan
 import app.shabbatsilent.engine.WindowResult
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -75,41 +80,108 @@ private data class UiState(
     /** The mode's real state, from the system (Android 15+), else what the app last set. */
     val modeOn: Boolean,
     val plan: Plan,
-    val placeName: String,
+    val placeName: String?,
+    val placeSource: AppPrefs.PlaceSource?,
+    val placeUpdated: Instant?,
+    /** Set when the active window was calculated for a place other than the current one. */
+    val lockedPlaceName: String?,
+    val zoneMismatch: Boolean,
+    val offerTravelReminders: Boolean,
 )
 
 /** @param apply also bring the system in line (switch the mode, set the alarm). */
 private fun load(context: Context, apply: Boolean): UiState {
     val plan = if (apply) Scheduler.run(context) else Scheduler.plan(context)
     val prefs = AppPrefs(context)
+    val place = prefs.place
     return UiState(
         hasAccess = ShabbatMode(context).hasAccess,
         exactAlarms = context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms(),
         automatic = prefs.automatic,
         modeOn = ShabbatMode(context).isActive,
         plan = plan,
-        placeName = prefs.place.name,
+        placeName = place?.name,
+        placeSource = prefs.placeSource,
+        placeUpdated = prefs.placeUpdated,
+        lockedPlaceName = prefs.lockedPlaceName?.takeIf { plan.active && it != place?.name },
+        zoneMismatch = TravelNotifier.mismatch(context),
+        offerTravelReminders = place != null && !TravelNotifier.canNotify(context) && !prefs.travelRemindersDismissed,
     )
 }
 
 @Composable
 private fun MainScreen() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var ui by remember { mutableStateOf(load(context, apply = true)) }
-    fun reload() { ui = load(context, apply = true) }
+    var locating by remember { mutableStateOf(false) }
+    var locationError by remember { mutableStateOf<String?>(null) }
+    var pickingCity by remember { mutableStateOf(false) }
 
-    // Re-plan whenever the app comes to the front (for example after granting a permission),
-    // then keep the screen current while it's open, including changes made from Quick Settings.
+    fun reload() {
+        ui = load(context, apply = true)
+        TravelNotifier.check(context)
+    }
+
+    fun locate() {
+        if (locating) return
+        locating = true
+        locationError = null
+        scope.launch {
+            when (val r = LocationFinder.find(context)) {
+                is LocationFinder.Result.Found -> AppPrefs(context).setPlace(r.place, AppPrefs.PlaceSource.CURRENT_LOCATION)
+                LocationFinder.Result.NoPermission -> locationError = "Location permission is off. Choose a city instead, or allow location in Settings."
+                LocationFinder.Result.LocationOff -> locationError = "Location is turned off on this phone. Turn it on, or choose a city."
+                LocationFinder.Result.Failed -> locationError = "Couldn't get your location. Try again, or choose a city."
+            }
+            locating = false
+            reload()
+        }
+    }
+
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) locate() else locationError = "Without location, choose a city instead."
+    }
+    fun useMyLocation() {
+        if (LocationFinder.hasPermission(context)) locate()
+        else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (!it) AppPrefs(context).travelRemindersDismissed = true
+        reload()
+    }
+
+    // Re-plan whenever the app comes to the front (for example after granting a permission).
+    // If times follow the user's location, refresh it, at most every 5 minutes.
     LifecycleResumeEffect(Unit) {
         ShabbatMode(context).ensureRule()
         reload()
+        val prefs = AppPrefs(context)
+        val stale = prefs.placeUpdated?.isBefore(Instant.now().minus(Duration.ofMinutes(5))) ?: true
+        if (prefs.placeSource == AppPrefs.PlaceSource.CURRENT_LOCATION && LocationFinder.hasPermission(context) &&
+            (stale || TravelNotifier.mismatch(context))
+        ) locate()
         onPauseOrDispose { }
     }
+    // Keep the screen current while it's open, including changes made from Quick Settings.
     LaunchedEffect(Unit) {
         while (true) {
             delay(2_000)
             ui = load(context, apply = false)
         }
+    }
+
+    if (pickingCity) {
+        CityPicker(
+            onPick = { city ->
+                AppPrefs(context).setPlace(city.toPlace(), AppPrefs.PlaceSource.CITY)
+                pickingCity = false
+                locationError = null
+                reload()
+            },
+            onDismiss = { pickingCity = false },
+        )
     }
 
     Column(
@@ -123,17 +195,42 @@ private fun MainScreen() {
 
         if (!ui.hasAccess) {
             AccessCard()
-        } else {
-            StatusCard(ui)
-            if (!ui.exactAlarms) ExactAlarmCard()
-            AutomaticCard(ui.automatic) { AppPrefs(context).automatic = it; reload() }
-            OutlinedButton(onClick = { ShabbatMode(context).openSettings(context) }) {
-                Text("Choose who can reach you")
-            }
-            TestCard(ui.plan.testing) { start ->
-                AppPrefs(context).testUntil = if (start) Instant.now().plus(Duration.ofMinutes(2)) else null
-                reload()
-            }
+            return@Column
+        }
+        if (ui.zoneMismatch && ui.placeName != null && !locating) {
+            TravelCard(ui.placeName!!, onUseLocation = ::useMyLocation, onChooseCity = { pickingCity = true })
+        }
+        if (ui.placeName != null) StatusCard(ui)
+        PlaceCard(
+            placeName = ui.placeName,
+            source = ui.placeSource,
+            updated = ui.placeUpdated,
+            locating = locating,
+            error = locationError,
+            onUseLocation = ::useMyLocation,
+            onChooseCity = { pickingCity = true },
+        )
+        if (ui.placeName == null) return@Column
+
+        if (ui.offerTravelReminders) {
+            TravelRemindersCard(
+                onEnable = {
+                    // Only offered on Android 13+; earlier versions don't need the permission.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                onDismiss = { AppPrefs(context).travelRemindersDismissed = true; reload() },
+            )
+        }
+        if (!ui.exactAlarms) ExactAlarmCard()
+        AutomaticCard(ui.automatic) { AppPrefs(context).automatic = it; reload() }
+        OutlinedButton(onClick = { ShabbatMode(context).openSettings(context) }) {
+            Text("Choose who can reach you")
+        }
+        TestCard(ui.plan.testing) { start ->
+            AppPrefs(context).testUntil = if (start) Instant.now().plus(Duration.ofMinutes(2)) else null
+            reload()
         }
     }
 }
@@ -164,7 +261,9 @@ private fun StatusCard(ui: UiState) {
                     "Turns off by itself at ${plan.wakeAt?.fmt(clock)}. If it does, the alarms work.",
                 )
                 unavailable != null -> Text(
-                    if (unavailable.reason == WindowResult.Reason.NO_SUNSET) {
+                    if (unavailable.reason == WindowResult.Reason.NO_PLACE) {
+                        "Choose your location below to get Shabbat times."
+                    } else if (unavailable.reason == WindowResult.Reason.NO_SUNSET) {
                         "Shabbat times can't be calculated for ${ui.placeName} right now: " +
                             "the sun doesn't set. Shabbat Silent won't switch automatically."
                     } else {
@@ -189,7 +288,13 @@ private fun StatusCard(ui: UiState) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Text("Times for ${ui.placeName}", style = MaterialTheme.typography.bodySmall)
+            if (ui.lockedPlaceName != null) {
+                Text(
+                    "These are the times for ${ui.lockedPlaceName}, where this Shabbat started. " +
+                        "${ui.placeName} applies from after havdalah.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 }

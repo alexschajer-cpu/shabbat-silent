@@ -97,3 +97,44 @@ class SchedulePlannerTest {
         assertEquals(7 * 2, transitions.size, transitions.joinToString("\n"))
     }
 }
+
+class WindowLockTest {
+    private val london = Place("London", 51.5074, -0.1278, ZoneId.of("Europe/London"), inIsrael = false)
+    private val newYork = Place("New York", 40.7128, -74.0060, ZoneId.of("America/New_York"), inIsrael = false)
+
+    @Test fun `moving mid-Shabbat keeps the window that already started`() {
+        val londonWindow = (ShabbatWindows.next(Instant.parse("2026-12-08T12:00:00Z"), london, Settings()) as WindowResult.Found).window
+        // Saturday morning, after flying to New York, where Shabbat ends hours later than
+        // London's havdalah... but also, from New York's point of view, a different window.
+        val now = Instant.parse("2026-12-12T15:00:00Z")
+        val nyResult = ShabbatWindows.next(now, newYork, Settings())
+        val p = SchedulePlanner.plan(now, nyResult, enabled = true, locked = londonWindow)
+        assertTrue(p.active)
+        assertEquals(londonWindow.end, p.wakeAt)
+        assertEquals(londonWindow, p.window)
+    }
+
+    @Test fun `after the locked window ends the new place takes over`() {
+        val londonWindow = (ShabbatWindows.next(Instant.parse("2026-12-08T12:00:00Z"), london, Settings()) as WindowResult.Found).window
+        val now = londonWindow.end
+        val nyResult = ShabbatWindows.next(now, newYork, Settings())
+        val p = SchedulePlanner.plan(now, nyResult, enabled = true, locked = londonWindow)
+        // New York's Shabbat is still on at London's havdalah (16:50 GMT = 11:50 in New York).
+        assertTrue(p.active)
+        assertEquals((nyResult as WindowResult.Found).window, p.window)
+    }
+
+    @Test fun `a lock never turns the mode on outside its own window`() {
+        val londonWindow = (ShabbatWindows.next(Instant.parse("2026-12-08T12:00:00Z"), london, Settings()) as WindowResult.Found).window
+        val now = londonWindow.start.minus(Duration.ofHours(1))
+        val p = SchedulePlanner.plan(now, ShabbatWindows.next(now, london, Settings()), enabled = true, locked = londonWindow)
+        assertFalse(p.active)
+    }
+
+    @Test fun `with no place chosen, a lock still carries Shabbat through`() {
+        val londonWindow = (ShabbatWindows.next(Instant.parse("2026-12-08T12:00:00Z"), london, Settings()) as WindowResult.Found).window
+        val noPlace = WindowResult.Unavailable(LocalDate.of(2026, 12, 12), WindowResult.Reason.NO_PLACE)
+        assertTrue(SchedulePlanner.plan(londonWindow.start.plusSeconds(60), noPlace, enabled = true, locked = londonWindow).active)
+        assertFalse(SchedulePlanner.plan(londonWindow.end, noPlace, enabled = true, locked = londonWindow).active)
+    }
+}
