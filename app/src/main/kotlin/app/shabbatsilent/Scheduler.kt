@@ -79,6 +79,8 @@ object Scheduler {
         val dayTime = DateTimeFormatter.ofPattern("EEE $time").withZone(ZoneId.systemDefault())
         val clock = DateTimeFormatter.ofPattern(time).withZone(ZoneId.systemDefault())
         return when {
+            plan.testing && plan.wakeAt != null && canReadState && !on ->
+                "Test until ${clock.format(plan.wakeAt)}, turned off"
             plan.testing && plan.wakeAt != null -> "Test until ${clock.format(plan.wakeAt)}"
             canReadState && on && !plan.active -> context.getString(R.string.mode_manual_on_description)
             canReadState && !on && plan.active -> context.getString(R.string.mode_manual_off_description)

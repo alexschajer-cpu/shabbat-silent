@@ -74,6 +74,7 @@ class ShabbatMode(private val context: Context) {
         val id = ensureRule() ?: return
         nm.setAutomaticZenRuleState(id, condition(active))
         prefs.edit { putBoolean(KEY_ACTIVE, active) }
+        EventLog(context).add(if (active) "App turned the mode on" else "App turned the mode off")
     }
 
     /**

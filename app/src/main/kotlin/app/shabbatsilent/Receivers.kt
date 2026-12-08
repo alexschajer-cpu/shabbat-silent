@@ -9,6 +9,7 @@ import android.content.Intent
 /** Fires at candle lighting, havdalah and the end of a test. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        EventLog(context).add("Alarm went off")
         Scheduler.run(context)
     }
 }
@@ -18,10 +19,15 @@ class SystemEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             // Alarms are wiped on reboot, and the system may have forgotten the mode state.
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                EventLog(context).add(
+                    if (intent.action == Intent.ACTION_BOOT_COMPLETED) "Phone restarted" else "App updated",
+                )
                 Scheduler.run(context, force = true)
+            }
             Intent.ACTION_TIMEZONE_CHANGED -> {
                 Scheduler.run(context)
+                EventLog(context).add("Time zone changed")
                 TravelNotifier.check(context)
             }
             // The mode was switched or changed outside the app, for example by hand in Quick
@@ -29,6 +35,16 @@ class SystemEventReceiver : BroadcastReceiver() {
             // it comes back at the next check rather than instantly in front of them.
             NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED -> {
                 val status = intent.getIntExtra(NotificationManager.EXTRA_AUTOMATIC_ZEN_RULE_STATUS, -1)
+                EventLog(context).add(
+                    when (status) {
+                        NotificationManager.AUTOMATIC_RULE_STATUS_ACTIVATED -> "Android reports: mode on"
+                        NotificationManager.AUTOMATIC_RULE_STATUS_DEACTIVATED -> "Android reports: mode off"
+                        NotificationManager.AUTOMATIC_RULE_STATUS_ENABLED -> "Android: mode allowed in settings"
+                        NotificationManager.AUTOMATIC_RULE_STATUS_DISABLED -> "Android: mode disallowed in settings"
+                        NotificationManager.AUTOMATIC_RULE_STATUS_REMOVED -> "Android: mode deleted"
+                        else -> "Android: mode status $status"
+                    },
+                )
                 if (status != NotificationManager.AUTOMATIC_RULE_STATUS_REMOVED) Scheduler.run(context)
             }
             Intent.ACTION_TIME_CHANGED,

@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -90,6 +91,7 @@ private data class UiState(
     val offerTravelReminders: Boolean,
     /** "Allow Shabbat mode" is switched off in system settings. */
     val disabledInSettings: Boolean,
+    val log: List<EventLog.Entry>,
 ) {
     /** On, but not because of Shabbat Silent: someone turned it on in Quick Settings. */
     val manuallyOn: Boolean
@@ -111,6 +113,7 @@ private fun load(context: Context, apply: Boolean): UiState {
         exactAlarms = context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms(),
         automatic = prefs.automatic,
         modeOn = ShabbatMode(context).isActive,
+        log = EventLog(context).entries(),
         plan = plan,
         placeName = place?.name,
         placeSource = prefs.placeSource,
@@ -249,9 +252,31 @@ private fun MainScreen() {
         }
         TestCard(ui.plan.testing) { start ->
             AppPrefs(context).testUntil = if (start) Instant.now().plus(Duration.ofMinutes(2)) else null
+            EventLog(context).add(if (start) "Test started" else "Test stopped")
             reload()
         }
+        RecentActivity(ui.log)
         VersionFooter()
+    }
+}
+
+@Composable
+private fun RecentActivity(entries: List<EventLog.Entry>) {
+    if (entries.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        TextButton(onClick = { open = !open }) {
+            Text(if (open) "Hide recent activity" else "Recent activity")
+        }
+        if (open) {
+            entries.forEach { e ->
+                Text(
+                    "${e.at.fmt(logTime)}  ${e.text}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -272,6 +297,7 @@ private fun VersionFooter() {
 
 private val dayTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm")
 private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+private val logTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE HH:mm:ss")
 private fun Instant.fmt(f: DateTimeFormatter) = f.withZone(ZoneId.systemDefault()).format(this)
 
 @Composable
@@ -286,12 +312,18 @@ private fun StatusCard(ui: UiState) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val title = when {
                 plan.testing && on -> "Test: Shabbat mode is on"
+                plan.testing -> "Test: Shabbat mode is off"
                 on -> "Shabbat mode is on"
                 else -> "Shabbat mode is off"
             }
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
 
             when {
+                plan.testing && !on -> Text(
+                    "The test runs until ${plan.wakeAt?.fmt(clock)}, but the mode is off. If you turned " +
+                        "it off in Quick Settings, it stays off until then. If you didn't, Android didn't " +
+                        "let Shabbat Silent turn it on: check Recent activity below.",
+                )
                 plan.testing -> Text(
                     "Turns off by itself at ${plan.wakeAt?.fmt(clock)}. If it does, the alarms work.",
                 )
