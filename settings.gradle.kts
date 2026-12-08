@@ -1,8 +1,8 @@
 pluginManagement {
-    repositories { gradlePluginPortal(); mavenCentral(); google() }
+    repositories { google(); gradlePluginPortal(); mavenCentral() }
 }
 dependencyResolutionManagement {
-    repositories { mavenCentral(); google() }
+    repositories { google(); mavenCentral() }
 }
 rootProject.name = "shabbat-silent"
-include(":engine")
+include(":engine", ":app")
