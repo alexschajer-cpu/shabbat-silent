@@ -93,15 +93,21 @@ private fun AccessCard() {
     val context = androidx.compose.ui.platform.LocalContext.current
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Android 15+ calls this permission "Modes access"; older versions "Do Not Disturb access".
+            val permission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                "Modes access"
+            } else {
+                "Do Not Disturb access"
+            }
             Text("One permission needed", fontWeight = FontWeight.Bold)
             Text(
                 "To turn on a Shabbat mode at candle lighting and off at havdalah, " +
-                    "Shabbat Silent needs Do Not Disturb access. Find Shabbat Silent in the " +
-                    "list and allow it.",
+                    "Shabbat Silent needs $permission. Turn on \"Allow ${permission.lowercase()}\" " +
+                    "on the next screen.",
             )
             Button(onClick = {
                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-            }) { Text("Allow Do Not Disturb access") }
+            }) { Text("Allow $permission") }
         }
     }
 }
