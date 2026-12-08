@@ -1,6 +1,7 @@
 package app.shabbatsilent
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -22,6 +23,13 @@ class SystemEventReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED -> {
                 Scheduler.run(context)
                 TravelNotifier.check(context)
+            }
+            // The mode was switched or changed outside the app, for example by hand in Quick
+            // Settings: update its description. Not on removal: if the user deleted the mode,
+            // it comes back at the next check rather than instantly in front of them.
+            NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED -> {
+                val status = intent.getIntExtra(NotificationManager.EXTRA_AUTOMATIC_ZEN_RULE_STATUS, -1)
+                if (status != NotificationManager.AUTOMATIC_RULE_STATUS_REMOVED) Scheduler.run(context)
             }
             Intent.ACTION_TIME_CHANGED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED ->

@@ -5,6 +5,9 @@
     <string name="mode_trigger_description">Candle lighting to havdalah</string>
     <!-- Shown under the mode in Quick Settings when the user has switched the app off. -->
     <string name="mode_paused_description">Off in Shabbat Silent</string>
+    <!-- Shown under the mode when someone switched it by hand in Quick Settings. -->
+    <string name="mode_manual_on_description">Turned on by hand</string>
+    <string name="mode_manual_off_description">Turned off by hand</string>
     <string name="mode_on_summary">Shabbat</string>
     <string name="mode_off_summary">Not Shabbat</string>
 </resources>

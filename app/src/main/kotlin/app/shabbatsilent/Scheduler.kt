@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.text.format.DateFormat
 import android.util.Log
 import app.shabbatsilent.engine.Plan
@@ -61,20 +62,26 @@ object Scheduler {
             val changed = plan.active != mode.lastSetActive
             if (changed || (force && plan.active)) mode.setActive(plan.active)
         }
-        if (mode.hasAccess) mode.setDescription(describe(app, plan))
+        if (mode.hasAccess) mode.setDescription(describe(app, plan, mode))
         setAlarm(app, alarms, plan.wakeAt, exact)
         Log.i(TAG, "active=${plan.active} wakeAt=${plan.wakeAt} exact=$exact force=$force")
         return plan
     }
 
     /** The line shown under the mode's name, e.g. "Fri 15:33 – Sat 16:50". */
-    private fun describe(context: Context, plan: Plan): String {
+    private fun describe(context: Context, plan: Plan, mode: ShabbatMode): String {
         val window = plan.window
+        // Android 15+ can tell us whether the mode is actually on, so a manual switch in
+        // Quick Settings can be described as such instead of showing Shabbat times.
+        val canReadState = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+        val on = canReadState && mode.isActive
         val time = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
         val dayTime = DateTimeFormatter.ofPattern("EEE $time").withZone(ZoneId.systemDefault())
         val clock = DateTimeFormatter.ofPattern(time).withZone(ZoneId.systemDefault())
         return when {
             plan.testing && plan.wakeAt != null -> "Test until ${clock.format(plan.wakeAt)}"
+            canReadState && on && !plan.active -> context.getString(R.string.mode_manual_on_description)
+            canReadState && !on && plan.active -> context.getString(R.string.mode_manual_off_description)
             !AppPrefs(context).automatic -> context.getString(R.string.mode_paused_description)
             window == null -> context.getString(R.string.mode_trigger_description)
             plan.active -> "Until ${dayTime.format(window.end)}"
