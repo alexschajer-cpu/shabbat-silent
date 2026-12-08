@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Shabbat Silent</string>
+    <string name="mode_name">Shabbat</string>
+    <string name="mode_trigger_description">Candle lighting to havdalah</string>
+    <string name="mode_on_summary">Shabbat</string>
+    <string name="mode_off_summary">Not Shabbat</string>
+</resources>

@@ -1,0 +1,142 @@
+package app.shabbatsilent
+
+import android.app.AutomaticZenRule
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.net.toUri
+import android.os.Build
+import android.provider.Settings
+import android.service.notification.Condition
+import android.service.notification.ZenPolicy
+import androidx.core.content.edit
+
+/**
+ * The app's own "Shabbat" mode: a system Do Not Disturb rule (AutomaticZenRule) that this
+ * app owns and switches on and off. On Android 15+ it appears in Settings > Modes with its
+ * own icon; on 12 to 14 it appears as a Do Not Disturb schedule. What gets through
+ * (contacts, alarms, apps) is customised by the user in system Settings, not in this app.
+ */
+class ShabbatMode(private val context: Context) {
+
+    private val nm = context.getSystemService(NotificationManager::class.java)
+    private val prefs = context.getSharedPreferences("shabbat_mode", Context.MODE_PRIVATE)
+
+    /** The user has granted Do Not Disturb access to this app. */
+    val hasAccess: Boolean get() = nm.isNotificationPolicyAccessGranted
+
+    /** The rule id, if the rule exists. Null if never created, or the user deleted the mode. */
+    val ruleId: String?
+        get() = prefs.getString(KEY_RULE_ID, null)?.takeIf { hasAccess && nm.getAutomaticZenRule(it) != null }
+
+    /** True while the mode is on. */
+    val isActive: Boolean
+        get() {
+            val id = ruleId ?: return false
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                nm.getAutomaticZenRuleState(id) == Condition.STATE_TRUE
+            } else {
+                prefs.getBoolean(KEY_ACTIVE, false) // No system API to read it back before 15.
+            }
+        }
+
+    /** Creates the mode if it doesn't exist yet. Returns its id, or null without access. */
+    fun ensureRule(): String? {
+        if (!hasAccess) return null
+        ruleId?.let { return it }
+        val id = nm.addAutomaticZenRule(buildRule())
+        prefs.edit { putString(KEY_RULE_ID, id) }
+        return id
+    }
+
+    fun setActive(active: Boolean) {
+        val id = ensureRule() ?: return
+        nm.setAutomaticZenRuleState(id, condition(active))
+        prefs.edit { putBoolean(KEY_ACTIVE, active) }
+    }
+
+    /**
+     * Opens the system page where the user chooses who and what can get through.
+     * Android 15+ has a page for this mode; older versions get the general Do Not Disturb
+     * settings, falling back to sound settings if a manufacturer has hidden that page.
+     */
+    fun openSettings(from: Context) {
+        val id = ruleId
+        val candidates = buildList {
+            if (id != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                add(Intent(Settings.ACTION_AUTOMATIC_ZEN_RULE_SETTINGS).putExtra(Settings.EXTRA_AUTOMATIC_ZEN_RULE_ID, id))
+            }
+            add(Intent("android.settings.ZEN_MODE_SETTINGS"))
+            add(Intent(Settings.ACTION_SOUND_SETTINGS))
+        }
+        for (intent in candidates) {
+            try {
+                from.startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Try the next one.
+            }
+        }
+    }
+
+    private fun buildRule(): AutomaticZenRule {
+        val name = context.getString(R.string.mode_name)
+        val configActivity = ComponentName(context, MainActivity::class.java)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            AutomaticZenRule.Builder(name, CONDITION_ID)
+                .setType(AutomaticZenRule.TYPE_SCHEDULE_TIME)
+                .setIconResId(MODE_ICON)
+                .setTriggerDescription(context.getString(R.string.mode_trigger_description))
+                .setConfigurationActivity(configActivity)
+                .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                .setZenPolicy(defaultPolicy())
+                .setManualInvocationAllowed(true)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            AutomaticZenRule(
+                name, null, configActivity, CONDITION_ID, defaultPolicy(),
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY, true,
+            )
+        }
+    }
+
+    /**
+     * Starting point only; the user can change all of it in Settings > Modes.
+     * Starred contacts and repeat callers get through so a real emergency can reach you.
+     * Alarms stay on, since people set them before Shabbat.
+     */
+    private fun defaultPolicy(): ZenPolicy = ZenPolicy.Builder()
+        .allowCalls(ZenPolicy.PEOPLE_TYPE_STARRED)
+        .allowRepeatCallers(true)
+        .allowMessages(ZenPolicy.PEOPLE_TYPE_NONE)
+        .allowConversations(ZenPolicy.CONVERSATION_SENDERS_NONE)
+        .allowAlarms(true)
+        .allowMedia(true)
+        .allowSystem(false)
+        .allowReminders(false)
+        .allowEvents(false)
+        .build()
+
+    private fun condition(active: Boolean): Condition {
+        val state = if (active) Condition.STATE_TRUE else Condition.STATE_FALSE
+        val summary = context.getString(if (active) R.string.mode_on_summary else R.string.mode_off_summary)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            Condition(CONDITION_ID, summary, state, Condition.SOURCE_SCHEDULE)
+        } else {
+            Condition(CONDITION_ID, summary, state)
+        }
+    }
+
+    companion object {
+        private const val KEY_RULE_ID = "rule_id"
+        private const val KEY_ACTIVE = "active"
+        private val CONDITION_ID: Uri = "condition://app.shabbatsilent/shabbat".toUri()
+
+        /** Shown in the status bar and Quick Settings while the mode is on. */
+        val MODE_ICON = R.drawable.ic_mode_candles
+    }
+}

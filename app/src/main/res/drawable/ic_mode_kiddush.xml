@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Alternative mode icon (not used yet). -->
+<!-- Kiddush cup. Monochrome: the system tints it in the status bar and Quick Settings. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedResources"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="@android:color/white" android:pathData="M5.5,2H18.5L17.6,4.6H6.4Z M6.7,5.9H17.3L16.2,10.6C15.8,12.2 14.2,13.3 12,13.3C9.8,13.3 8.2,12.2 7.8,10.6Z" />
+    <path android:fillColor="@android:color/white" android:pathData="M10.9,13H13.1V17.2H10.9Z" />
+    <path android:fillColor="@android:color/white" android:pathData="M9.4,17.2H14.6L15.4,18.6H8.6Z" />
+    <path android:fillColor="@android:color/white" android:pathData="M6,22C6,20.4 8.6,19.3 12,19.3C15.4,19.3 18,20.4 18,22Z" />
+</vector>
