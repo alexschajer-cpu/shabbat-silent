@@ -1,0 +1,113 @@
+package app.shabbatsilent.engine
+
+import com.kosherjava.zmanim.ZmanimCalendar
+import com.kosherjava.zmanim.hebrewcalendar.JewishCalendar
+import com.kosherjava.zmanim.util.GeoLocation
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+object ShabbatWindows {
+
+    /** Far enough back to catch being inside a three-day Yom Tov + Shabbat block. */
+    private const val LOOK_BACK_DAYS = 3L
+
+    /**
+     * The quiet window that contains [now], or else the next one to start.
+     *
+     * Times are rounded the safe way: the start down to the minute, the end up to the minute.
+     */
+    fun next(now: Instant, place: Place, settings: Settings, searchDays: Int = 400): WindowResult {
+        val today = now.atZone(place.zoneId).toLocalDate()
+        val firstDay = today.minusDays(LOOK_BACK_DAYS)
+        val lastDay = today.plusDays(searchDays.toLong())
+
+        var day = firstDay
+        while (!day.isAfter(lastDay)) {
+            if (!isQuietDay(day, place, settings)) {
+                day = day.plusDays(1)
+                continue
+            }
+            // Collect a run of consecutive quiet days.
+            val run = mutableListOf(day)
+            while (isQuietDay(run.last().plusDays(1), place, settings)) run += run.last().plusDays(1)
+
+            // A run whose last day was before yesterday is certainly over, even where havdalah
+            // falls after midnight. Skip it without calculating: near the poles its times may be
+            // undefined, and that must not block finding the next window.
+            if (run.last().isBefore(today.minusDays(1))) {
+                day = run.last().plusDays(1)
+                continue
+            }
+
+            val eve = run.first().minusDays(1)
+            val start = candleLighting(eve, place, settings)
+                ?: return WindowResult.Unavailable(eve, WindowResult.Reason.NO_SUNSET)
+            val end = havdalah(run.last(), place, settings)
+                ?: return WindowResult.Unavailable(run.last(), nightfallFailure(run.last(), place))
+
+            if (end.isAfter(now)) return WindowResult.Found(QuietWindow(start, end, run))
+            day = run.last().plusDays(1)
+        }
+        return WindowResult.Unavailable(lastDay, WindowResult.Reason.NOTHING_IN_RANGE)
+    }
+
+    /** True if [date]'s daytime is Shabbat, or Yom Tov when Yom Tov is included. */
+    fun isQuietDay(date: LocalDate, place: Place, settings: Settings): Boolean =
+        if (settings.includeYomTov) {
+            JewishCalendar(date).apply { inIsrael = place.inIsrael }.isAssurBemelacha
+        } else {
+            date.dayOfWeek == DayOfWeek.SATURDAY
+        }
+
+    fun candleLightingMinutes(place: Place, settings: Settings): Int =
+        settings.candleLightingMinutes ?: if (isJerusalem(place)) 40 else 18
+
+    private fun calendar(date: LocalDate, place: Place) =
+        ZmanimCalendar(GeoLocation(place.name, place.latitude, place.longitude, place.zoneId))
+            .apply { localDate = date }
+
+    private fun candleLighting(date: LocalDate, place: Place, settings: Settings): Instant? =
+        calendar(date, place)
+            .apply { candleLightingOffset = candleLightingMinutes(place, settings).toDouble() }
+            .candleLighting
+            ?.truncatedTo(ChronoUnit.MINUTES)
+
+    private fun havdalah(date: LocalDate, place: Place, settings: Settings): Instant? {
+        val cal = calendar(date, place)
+        val raw = when (settings.havdalah) {
+            HavdalahOpinion.DEGREES_8_5 -> cal.tzaisGeonim8Point5Degrees
+            HavdalahOpinion.MINUTES_42 -> cal.seaLevelSunset?.plus(42, ChronoUnit.MINUTES)
+            HavdalahOpinion.MINUTES_50 -> cal.seaLevelSunset?.plus(50, ChronoUnit.MINUTES)
+            HavdalahOpinion.MINUTES_72 -> cal.seaLevelSunset?.plus(72, ChronoUnit.MINUTES)
+        } ?: return null
+        return ceilToMinute(raw)
+    }
+
+    private fun nightfallFailure(date: LocalDate, place: Place) =
+        if (calendar(date, place).seaLevelSunset == null) WindowResult.Reason.NO_SUNSET
+        else WindowResult.Reason.NO_NIGHTFALL
+
+    private fun ceilToMinute(t: Instant): Instant {
+        val floor = t.truncatedTo(ChronoUnit.MINUTES)
+        return if (floor == t) t else floor.plus(1, ChronoUnit.MINUTES)
+    }
+
+    private fun isJerusalem(place: Place): Boolean =
+        place.inIsrael && distanceKm(place.latitude, place.longitude, 31.7683, 35.2137) < 20.0
+
+    private fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2).pow(2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
+        return 2 * r * asin(sqrt(a))
+    }
+}
