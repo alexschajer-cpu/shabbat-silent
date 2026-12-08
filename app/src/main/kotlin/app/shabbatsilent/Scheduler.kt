@@ -11,6 +11,7 @@ import app.shabbatsilent.engine.Plan
 import app.shabbatsilent.engine.SchedulePlanner
 import app.shabbatsilent.engine.Settings
 import app.shabbatsilent.engine.ShabbatWindows
+import app.shabbatsilent.engine.WindowNames
 import app.shabbatsilent.engine.WindowResult
 import java.time.Duration
 import java.time.Instant
@@ -65,7 +66,7 @@ object Scheduler {
             // The description goes first: updating it makes Android forget the mode's on/off
             // state, so the state is sent again afterwards. Manual switches by the user are kept
             // by Android as an override, so re-sending doesn't undo them.
-            val described = mode.setDescription(describe(app, plan, on))
+            val described = mode.setLabels(title(app, plan), describe(app, plan, on))
             if (changed || described || (force && plan.active)) mode.setActive(plan.active)
         }
         setAlarm(app, alarms, plan.wakeAt, exact)
@@ -94,6 +95,12 @@ object Scheduler {
             plan.active -> "Until ${dayTime.format(window.end)}"
             else -> "${dayTime.format(window.start)} – ${dayTime.format(window.end)}"
         }
+    }
+
+    /** What the coming (or current) window is, e.g. "Shabbat Miketz". */
+    fun title(context: Context, plan: Plan): String {
+        val window = plan.window ?: return context.getString(R.string.mode_name)
+        return WindowNames.title(window, AppPrefs(context).place?.inIsrael ?: false)
     }
 
     /** The current plan, without changing anything. */

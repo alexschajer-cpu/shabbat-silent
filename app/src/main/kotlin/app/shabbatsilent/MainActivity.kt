@@ -92,6 +92,8 @@ private data class UiState(
     /** "Allow Shabbat mode" is switched off in system settings. */
     val disabledInSettings: Boolean,
     val log: List<EventLog.Entry>,
+    /** The coming or current window's name, e.g. "Shabbat Miketz". */
+    val title: String,
 ) {
     /** On, but not because of Shabbat Silent: someone turned it on in Quick Settings. */
     val manuallyOn: Boolean
@@ -114,6 +116,7 @@ private fun load(context: Context, apply: Boolean): UiState {
         automatic = prefs.automatic,
         modeOn = ShabbatMode(context).isActive,
         log = EventLog(context).entries(),
+        title = Scheduler.title(context, plan),
         plan = plan,
         placeName = place?.name,
         placeSource = prefs.placeSource,
@@ -222,7 +225,10 @@ private fun MainScreen() {
             )
         }
         if (ui.disabledInSettings) DisabledInSettingsCard()
-        if (ui.placeName != null) StatusCard(ui)
+        if (ui.placeName != null) {
+            AutomaticCard(ui.automatic) { AppPrefs(context).automatic = it; reload() }
+            StatusCard(ui)
+        }
         PlaceCard(
             placeName = ui.placeName,
             source = ui.placeSource,
@@ -246,7 +252,6 @@ private fun MainScreen() {
             )
         }
         if (!ui.exactAlarms) ExactAlarmCard()
-        AutomaticCard(ui.automatic) { AppPrefs(context).automatic = it; reload() }
         OutlinedButton(onClick = { ShabbatMode(context).openSettings(context) }) {
             Text("Choose who can reach you")
         }
@@ -311,21 +316,20 @@ private fun StatusCard(ui: UiState) {
     Card(colors = colors, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val title = when {
-                plan.testing && on -> "Test: Shabbat mode is on"
-                plan.testing -> "Test: Shabbat mode is off"
-                on -> "Shabbat mode is on"
-                else -> "Shabbat mode is off"
+                plan.testing -> "Test running"
+                unavailable != null -> "Shabbat times"
+                else -> ui.title
             }
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
 
             when {
                 plan.testing && !on -> Text(
-                    "The test runs until ${plan.wakeAt?.fmt(clock)}, but the mode is off. If you turned " +
-                        "it off in Quick Settings, it stays off until then. If you didn't, Android didn't " +
-                        "let Shabbat Silent turn it on: check Recent activity below.",
+                    "The test runs until ${plan.wakeAt?.fmt(clock)}, but the mode is off: Android " +
+                        "didn't let Shabbat Silent turn it on. Check Recent activity below.",
                 )
                 plan.testing -> Text(
-                    "Turns off by itself at ${plan.wakeAt?.fmt(clock)}. If it does, the alarms work.",
+                    "Shabbat mode is on until ${plan.wakeAt?.fmt(clock)}. If it turns off by itself, " +
+                        "the alarms work.",
                 )
                 unavailable != null -> Text(
                     if (unavailable.reason == WindowResult.Reason.NO_PLACE) {
@@ -338,15 +342,17 @@ private fun StatusCard(ui: UiState) {
                     },
                 )
                 window == null -> {}
-                ui.manuallyOff ->
-                    Text("You turned it off. It stays off until havdalah at ${window.end.fmt(dayTime)}.")
-                plan.active -> Text("Until havdalah: ${window.end.fmt(dayTime)}")
+                ui.manuallyOff -> Text(
+                    "You turned Shabbat mode off. It stays off until havdalah: ${window.end.fmt(dayTime)}.",
+                )
+                plan.active -> Text("Shabbat mode is on until havdalah: ${window.end.fmt(dayTime)}")
                 else -> {
                     if (ui.manuallyOn) {
-                        Text("It was turned on by hand, not by Shabbat Silent. To turn it off, tap Shabbat in Quick Settings.")
+                        Text(
+                            "Shabbat mode is on because it was turned on by hand. To turn it off, " +
+                                "tap it in Quick Settings.",
+                        )
                     }
-                    if (!ui.automatic) Text("\"Silence phone on Shabbat\" is off, so it won't turn on by itself.")
-                    Text("Next Shabbat", fontWeight = FontWeight.Bold)
                     Text("Candle lighting: ${window.start.fmt(dayTime)}")
                     Text("Havdalah: ${window.end.fmt(dayTime)}")
                 }

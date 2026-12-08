@@ -45,6 +45,17 @@ class SystemEventReceiver : BroadcastReceiver() {
                         else -> "Android: mode status $status"
                     },
                 )
+                // Switching the mode off by hand during a test ends the test. The state is read
+                // back rather than trusting the broadcast, which can arrive late: when the app
+                // updates the mode's name, Android briefly drops it to off and the app turns it
+                // straight back on.
+                val prefs = AppPrefs(context)
+                if (status == NotificationManager.AUTOMATIC_RULE_STATUS_DEACTIVATED &&
+                    prefs.testUntil != null && !ShabbatMode(context).isActive
+                ) {
+                    prefs.testUntil = null
+                    EventLog(context).add("Test stopped: mode turned off by hand")
+                }
                 if (status != NotificationManager.AUTOMATIC_RULE_STATUS_REMOVED) Scheduler.run(context)
             }
             Intent.ACTION_TIME_CHANGED,
