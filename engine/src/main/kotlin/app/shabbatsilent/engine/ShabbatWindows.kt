@@ -18,6 +18,9 @@ object ShabbatWindows {
     /** Far enough back to catch being inside a three-day Yom Tov + Shabbat block. */
     private const val LOOK_BACK_DAYS = 3L
 
+    /** Used when the chosen havdalah opinion never occurs (high-latitude summers). */
+    private const val FALLBACK_MINUTES = 72L
+
     /**
      * The quiet window that contains [now], or else the next one to start.
      *
@@ -49,10 +52,10 @@ object ShabbatWindows {
             val eve = run.first().minusDays(1)
             val start = candleLighting(eve, place, settings)
                 ?: return WindowResult.Unavailable(eve, WindowResult.Reason.NO_SUNSET)
-            val end = havdalah(run.last(), place, settings)
-                ?: return WindowResult.Unavailable(run.last(), nightfallFailure(run.last(), place))
+            val (end, fallback) = havdalah(run.last(), place, settings)
+                ?: return WindowResult.Unavailable(run.last(), WindowResult.Reason.NO_SUNSET)
 
-            if (end.isAfter(now)) return WindowResult.Found(QuietWindow(start, end, run))
+            if (end.isAfter(now)) return WindowResult.Found(QuietWindow(start, end, run, fallback))
             day = run.last().plusDays(1)
         }
         return WindowResult.Unavailable(lastDay, WindowResult.Reason.NOTHING_IN_RANGE)
@@ -79,20 +82,22 @@ object ShabbatWindows {
             .candleLighting
             ?.truncatedTo(ChronoUnit.MINUTES)
 
-    private fun havdalah(date: LocalDate, place: Place, settings: Settings): Instant? {
+    /**
+     * Havdalah for [date], and whether the 72-minute fallback was used.
+     * Null only when there is no sunset at all.
+     */
+    private fun havdalah(date: LocalDate, place: Place, settings: Settings): Pair<Instant, Boolean>? {
         val cal = calendar(date, place)
-        val raw = when (settings.havdalah) {
+        val sunset = cal.seaLevelSunset ?: return null
+        val chosen = when (settings.havdalah) {
             HavdalahOpinion.DEGREES_8_5 -> cal.tzaisGeonim8Point5Degrees
-            HavdalahOpinion.MINUTES_42 -> cal.seaLevelSunset?.plus(42, ChronoUnit.MINUTES)
-            HavdalahOpinion.MINUTES_50 -> cal.seaLevelSunset?.plus(50, ChronoUnit.MINUTES)
-            HavdalahOpinion.MINUTES_72 -> cal.seaLevelSunset?.plus(72, ChronoUnit.MINUTES)
-        } ?: return null
-        return ceilToMinute(raw)
+            HavdalahOpinion.MINUTES_42 -> sunset.plus(42, ChronoUnit.MINUTES)
+            HavdalahOpinion.MINUTES_50 -> sunset.plus(50, ChronoUnit.MINUTES)
+            HavdalahOpinion.MINUTES_72 -> sunset.plus(72, ChronoUnit.MINUTES)
+        }
+        return if (chosen != null) ceilToMinute(chosen) to false
+        else ceilToMinute(sunset.plus(FALLBACK_MINUTES, ChronoUnit.MINUTES)) to true
     }
-
-    private fun nightfallFailure(date: LocalDate, place: Place) =
-        if (calendar(date, place).seaLevelSunset == null) WindowResult.Reason.NO_SUNSET
-        else WindowResult.Reason.NO_NIGHTFALL
 
     private fun ceilToMinute(t: Instant): Instant {
         val floor = t.truncatedTo(ChronoUnit.MINUTES)

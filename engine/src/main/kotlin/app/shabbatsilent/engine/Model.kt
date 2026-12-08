@@ -44,6 +44,12 @@ data class QuietWindow(
     val end: Instant,
     /** The civil dates whose daytime falls inside the window (Shabbat / Yom Tov days). */
     val days: List<LocalDate>,
+    /**
+     * True when the chosen havdalah opinion could not be calculated (in high-latitude summers
+     * the sun never gets 8.5 degrees below the horizon) and 72 minutes after sunset was used
+     * instead. The app should tell the user.
+     */
+    val havdalahFallback: Boolean = false,
 ) {
     init { require(end.isAfter(start)) { "Window must end after it starts: $start .. $end" } }
 
@@ -54,11 +60,10 @@ sealed interface WindowResult {
     data class Found(val window: QuietWindow) : WindowResult
 
     /**
-     * Times cannot be calculated, for example near the poles where the sun does not set,
-     * or in high-latitude summers where it never gets 8.5 degrees below the horizon.
+     * Times cannot be calculated, for example near the poles where the sun does not set.
      * The app must tell the user instead of silently doing nothing.
      */
     data class Unavailable(val date: LocalDate, val reason: Reason) : WindowResult
 
-    enum class Reason { NO_SUNSET, NO_NIGHTFALL, NOTHING_IN_RANGE }
+    enum class Reason { NO_SUNSET, NOTHING_IN_RANGE }
 }

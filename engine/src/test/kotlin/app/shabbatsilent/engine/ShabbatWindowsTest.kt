@@ -111,11 +111,22 @@ class ShabbatWindowsTest {
         assertTrue(!r.date.isBefore(LocalDate.of(2026, 12, 7)), "Should not report a past date: ${r.date}")
     }
 
-    @Test fun `white nights report no nightfall, but a fixed-minute opinion works`() {
+    @Test fun `white nights fall back to 72 minutes and say so`() {
         val now = at(reykjavik, "2027-06-14T12:00")
-        val r = assertIs<WindowResult.Unavailable>(ShabbatWindows.next(now, reykjavik, Settings()))
-        assertEquals(WindowResult.Reason.NO_NIGHTFALL, r.reason)
-        window(reykjavik, now, Settings(havdalah = HavdalahOpinion.MINUTES_72))
+        val fallback = window(reykjavik, now)
+        assertTrue(fallback.havdalahFallback, "Should be marked as a fallback")
+        val explicit72 = window(reykjavik, now, Settings(havdalah = HavdalahOpinion.MINUTES_72))
+        assertEquals(explicit72.end, fallback.end)
+        assertEquals(false, explicit72.havdalahFallback)
+    }
+
+    @Test fun `normal latitudes never use the fallback`() {
+        var now = at(london, "2027-01-01T00:00")
+        repeat(60) {
+            val w = window(london, now)
+            assertEquals(false, w.havdalahFallback, "London ${w.days}")
+            now = w.end
+        }
     }
 
     @Test fun `havdalah after midnight is still found from the next civil day`() {
