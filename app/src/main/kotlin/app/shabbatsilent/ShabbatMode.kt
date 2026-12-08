@@ -32,6 +32,19 @@ class ShabbatMode(private val context: Context) {
     val ruleId: String?
         get() = prefs.getString(KEY_RULE_ID, null)?.takeIf { hasAccess && nm.getAutomaticZenRule(it) != null }
 
+    /**
+     * True when the user has switched "Allow Shabbat mode" off in system settings. The rule
+     * then ignores everything this app sends.
+     */
+    val disabledInSettings: Boolean
+        get() = ruleId?.let { nm.getAutomaticZenRule(it)?.isEnabled == false } ?: false
+
+    /**
+     * The state this app last asked the system for. The scheduler only sends a change when
+     * this differs, so it never fights a user who switched the mode by hand in Quick Settings.
+     */
+    val lastSetActive: Boolean get() = prefs.getBoolean(KEY_ACTIVE, false)
+
     /** True while the mode is on. */
     val isActive: Boolean
         get() {
@@ -48,7 +61,12 @@ class ShabbatMode(private val context: Context) {
         if (!hasAccess) return null
         ruleId?.let { return it }
         val id = nm.addAutomaticZenRule(buildRule())
-        prefs.edit { putString(KEY_RULE_ID, id) }
+        // A new rule starts off. Forget what was sent to any old one (deleted by the user, or
+        // removed by Android when Modes access was revoked), so the scheduler sends it again.
+        prefs.edit {
+            putString(KEY_RULE_ID, id)
+            putBoolean(KEY_ACTIVE, false)
+        }
         return id
     }
 
@@ -56,6 +74,19 @@ class ShabbatMode(private val context: Context) {
         val id = ensureRule() ?: return
         nm.setAutomaticZenRuleState(id, condition(active))
         prefs.edit { putBoolean(KEY_ACTIVE, active) }
+    }
+
+    /**
+     * Changes the line shown under the mode's name in Quick Settings and Settings > Modes
+     * (Android 15+). Reads the rule back first and changes only the description, so the
+     * user's own choices (people, apps, alarms) are kept.
+     */
+    fun setDescription(text: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val id = ruleId ?: return
+        val rule = nm.getAutomaticZenRule(id) ?: return
+        if (rule.triggerDescription == text) return
+        nm.updateAutomaticZenRule(id, AutomaticZenRule.Builder(rule).setTriggerDescription(text).build())
     }
 
     /**

@@ -1,15 +1,24 @@
 package app.shabbatsilent
 
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -17,30 +26,36 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import app.shabbatsilent.engine.Place
-import app.shabbatsilent.engine.Settings as EngineSettings
-import app.shabbatsilent.engine.ShabbatWindows
+import app.shabbatsilent.engine.Plan
 import app.shabbatsilent.engine.WindowResult
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -49,29 +64,138 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val mode = ShabbatMode(applicationContext)
         setContent {
             val scheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
             MaterialTheme(colorScheme = scheme) {
-                Surface(Modifier.fillMaxSize()) { MainScreen(mode) }
+                Surface(Modifier.fillMaxSize()) { MainScreen() }
             }
         }
     }
 }
 
-/** Until location arrives (milestone 4), preview times for a fixed place. */
-private val PREVIEW_PLACE = Place("London", 51.5074, -0.1278, ZoneId.of("Europe/London"), inIsrael = false)
+/** Everything the screen shows, read in one go so the screen can't show a stale mix. */
+private data class UiState(
+    val hasAccess: Boolean,
+    val exactAlarms: Boolean,
+    val automatic: Boolean,
+    /** The mode's real state, from the system (Android 15+), else what the app last set. */
+    val modeOn: Boolean,
+    val plan: Plan,
+    val placeName: String?,
+    val placeSource: AppPrefs.PlaceSource?,
+    val placeUpdated: Instant?,
+    /** Set when the active window was calculated for a place other than the current one. */
+    val lockedPlaceName: String?,
+    val zoneMismatch: Boolean,
+    val offerTravelReminders: Boolean,
+    /** "Allow Shabbat mode" is switched off in system settings. */
+    val disabledInSettings: Boolean,
+) {
+    /** On, but not because of Shabbat Silent: someone turned it on in Quick Settings. */
+    val manuallyOn: Boolean
+        get() = modeOn && !plan.active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+    /** Should be on, but someone turned it off in Quick Settings. */
+    val manuallyOff: Boolean
+        get() = !modeOn && plan.active && !disabledInSettings &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+}
+
+/** @param apply also bring the system in line (switch the mode, set the alarm). */
+private fun load(context: Context, apply: Boolean): UiState {
+    val plan = if (apply) Scheduler.run(context) else Scheduler.plan(context)
+    val prefs = AppPrefs(context)
+    val place = prefs.place
+    return UiState(
+        hasAccess = ShabbatMode(context).hasAccess,
+        exactAlarms = context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms(),
+        automatic = prefs.automatic,
+        modeOn = ShabbatMode(context).isActive,
+        plan = plan,
+        placeName = place?.name,
+        placeSource = prefs.placeSource,
+        placeUpdated = prefs.placeUpdated,
+        lockedPlaceName = prefs.lockedPlaceName?.takeIf { plan.active && it != place?.name },
+        zoneMismatch = TravelNotifier.mismatch(context),
+        offerTravelReminders = place != null && !TravelNotifier.canNotify(context) && !prefs.travelRemindersDismissed,
+        disabledInSettings = ShabbatMode(context).disabledInSettings,
+    )
+}
 
 @Composable
-private fun MainScreen(mode: ShabbatMode) {
-    // Bumped on resume and after actions so the screen re-reads system state.
-    var refresh by remember { mutableIntStateOf(0) }
+private fun MainScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var ui by remember { mutableStateOf(load(context, apply = true)) }
+    var locating by remember { mutableStateOf(false) }
+    var locationError by remember { mutableStateOf<String?>(null) }
+    var pickingCity by remember { mutableStateOf(false) }
+
+    fun reload() {
+        ui = load(context, apply = true)
+        TravelNotifier.check(context)
+    }
+
+    fun locate() {
+        if (locating) return
+        locating = true
+        locationError = null
+        scope.launch {
+            when (val r = LocationFinder.find(context)) {
+                is LocationFinder.Result.Found -> AppPrefs(context).setPlace(r.place, AppPrefs.PlaceSource.CURRENT_LOCATION)
+                LocationFinder.Result.NoPermission -> locationError = "Location permission is off. Choose your city instead."
+                LocationFinder.Result.LocationOff -> locationError = "Location is turned off on this phone. Turn it on, or choose your city."
+                LocationFinder.Result.Failed -> locationError = "Couldn't get your location. Choose your city instead."
+            }
+            locating = false
+            reload()
+        }
+    }
+
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) locate() else locationError = "No problem. Choose your city instead."
+    }
+    fun useMyLocation() {
+        if (LocationFinder.hasPermission(context)) locate()
+        else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (!it) AppPrefs(context).travelRemindersDismissed = true
+        reload()
+    }
+
+    // Re-plan whenever the app comes to the front (for example after granting a permission).
+    // If times follow the user's location, refresh it, at most every 5 minutes.
     LifecycleResumeEffect(Unit) {
-        mode.ensureRule() // Creates the mode as soon as access has been granted.
-        refresh++
+        ShabbatMode(context).ensureRule()
+        reload()
+        val prefs = AppPrefs(context)
+        val stale = prefs.placeUpdated?.isBefore(Instant.now().minus(Duration.ofMinutes(5))) ?: true
+        if (prefs.placeSource == AppPrefs.PlaceSource.CURRENT_LOCATION && LocationFinder.hasPermission(context) &&
+            (stale || TravelNotifier.mismatch(context))
+        ) locate()
         onPauseOrDispose { }
     }
-    @Suppress("UNUSED_EXPRESSION") refresh
+    // Keep the screen current while it's open, including changes made from Quick Settings.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2_000)
+            ui = load(context, apply = false)
+        }
+    }
+
+    if (pickingCity) {
+        CityPicker(
+            onPick = { city ->
+                AppPrefs(context).setPlace(city.toPlace(), AppPrefs.PlaceSource.CITY)
+                pickingCity = false
+                locationError = null
+                reload()
+            },
+            onDismiss = { pickingCity = false },
+        )
+    }
 
     Column(
         Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -82,23 +206,163 @@ private fun MainScreen(mode: ShabbatMode) {
             Text("  Shabbat Silent", style = MaterialTheme.typography.headlineMedium)
         }
 
-        if (!mode.hasAccess) AccessCard() else ModeCard(mode, onChanged = { refresh++ })
+        if (!ui.hasAccess) {
+            AccessCard()
+            return@Column
+        }
+        if (ui.zoneMismatch && ui.placeName != null && !locating) {
+            TravelCard(
+                ui.placeName!!,
+                preferCity = ui.placeSource == AppPrefs.PlaceSource.CITY,
+                onUseLocation = ::useMyLocation,
+                onChooseCity = { pickingCity = true },
+            )
+        }
+        if (ui.disabledInSettings) DisabledInSettingsCard()
+        if (ui.placeName != null) StatusCard(ui)
+        PlaceCard(
+            placeName = ui.placeName,
+            source = ui.placeSource,
+            updated = ui.placeUpdated,
+            locating = locating,
+            error = locationError,
+            onUseLocation = ::useMyLocation,
+            onChooseCity = { pickingCity = true },
+        )
+        if (ui.placeName == null) return@Column
 
-        NextWindowCard()
+        if (ui.offerTravelReminders) {
+            TravelRemindersCard(
+                onEnable = {
+                    // Only offered on Android 13+; earlier versions don't need the permission.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                onDismiss = { AppPrefs(context).travelRemindersDismissed = true; reload() },
+            )
+        }
+        if (!ui.exactAlarms) ExactAlarmCard()
+        AutomaticCard(ui.automatic) { AppPrefs(context).automatic = it; reload() }
+        OutlinedButton(onClick = { ShabbatMode(context).openSettings(context) }) {
+            Text("Choose who can reach you")
+        }
+        TestCard(ui.plan.testing) { start ->
+            AppPrefs(context).testUntil = if (start) Instant.now().plus(Duration.ofMinutes(2)) else null
+            reload()
+        }
+        VersionFooter()
+    }
+}
+
+@Composable
+private fun VersionFooter() {
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+    }
+    Text(
+        "Shabbat Silent ${version ?: ""}".trim(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = TextAlign.Center,
+    )
+}
+
+private val dayTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm")
+private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+private fun Instant.fmt(f: DateTimeFormatter) = f.withZone(ZoneId.systemDefault()).format(this)
+
+@Composable
+private fun StatusCard(ui: UiState) {
+    val plan = ui.plan
+    val window = plan.window
+    val unavailable = plan.unavailable
+    val on = ui.modeOn
+    val colors = if (on) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    else CardDefaults.cardColors()
+    Card(colors = colors, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val title = when {
+                plan.testing && on -> "Test: Shabbat mode is on"
+                on -> "Shabbat mode is on"
+                else -> "Shabbat mode is off"
+            }
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+
+            when {
+                plan.testing -> Text(
+                    "Turns off by itself at ${plan.wakeAt?.fmt(clock)}. If it does, the alarms work.",
+                )
+                unavailable != null -> Text(
+                    if (unavailable.reason == WindowResult.Reason.NO_PLACE) {
+                        "Choose your location below to get Shabbat times."
+                    } else if (unavailable.reason == WindowResult.Reason.NO_SUNSET) {
+                        "Shabbat times can't be calculated for ${ui.placeName} right now: " +
+                            "the sun doesn't set. Shabbat Silent won't switch automatically."
+                    } else {
+                        "No upcoming Shabbat found. This shouldn't happen; please report it."
+                    },
+                )
+                window == null -> {}
+                ui.manuallyOff ->
+                    Text("You turned it off. It stays off until havdalah at ${window.end.fmt(dayTime)}.")
+                plan.active -> Text("Until havdalah: ${window.end.fmt(dayTime)}")
+                else -> {
+                    if (ui.manuallyOn) {
+                        Text("It was turned on by hand, not by Shabbat Silent. To turn it off, tap Shabbat in Quick Settings.")
+                    }
+                    if (!ui.automatic) Text("\"Silence phone on Shabbat\" is off, so it won't turn on by itself.")
+                    Text("Next Shabbat", fontWeight = FontWeight.Bold)
+                    Text("Candle lighting: ${window.start.fmt(dayTime)}")
+                    Text("Havdalah: ${window.end.fmt(dayTime)}")
+                }
+            }
+            if (window?.havdalahFallback == true) {
+                Text(
+                    "It doesn't get fully dark here this time of year, so havdalah is " +
+                        "72 minutes after sunset.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (ui.lockedPlaceName != null) {
+                Text(
+                    "These are the times for ${ui.lockedPlaceName}, where this Shabbat started. " +
+                        "${ui.placeName} applies from after havdalah.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisabledInSettingsCard() {
+    val context = LocalContext.current
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Shabbat mode is switched off in Settings", fontWeight = FontWeight.Bold)
+            Text(
+                "\"Allow Shabbat mode\" is off in your phone's Modes settings, so Shabbat Silent " +
+                    "can't turn it on. Switch it back on to use Shabbat Silent.",
+            )
+            Button(onClick = { ShabbatMode(context).openSettings(context) }) { Text("Open mode settings") }
+        }
     }
 }
 
 @Composable
 private fun AccessCard() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    // Android 15+ calls this permission "Modes access"; older versions "Do Not Disturb access".
+    val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        "Modes access"
+    } else {
+        "Do Not Disturb access"
+    }
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Android 15+ calls this permission "Modes access"; older versions "Do Not Disturb access".
-            val permission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                "Modes access"
-            } else {
-                "Do Not Disturb access"
-            }
             Text("One permission needed", fontWeight = FontWeight.Bold)
             Text(
                 "To turn on a Shabbat mode at candle lighting and off at havdalah, " +
@@ -113,42 +377,59 @@ private fun AccessCard() {
 }
 
 @Composable
-private fun ModeCard(mode: ShabbatMode, onChanged: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val active = mode.isActive
-    Card {
+private fun ExactAlarmCard() {
+    val context = LocalContext.current
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (active) "Shabbat mode is ON" else "Shabbat mode is off", fontWeight = FontWeight.Bold)
+            Text("Allow exact timing", fontWeight = FontWeight.Bold)
             Text(
-                "Choose who and what can get through (contacts, alarms, apps) in the " +
-                    "mode's system settings.",
+                "Without the \"Alarms & reminders\" permission, Android can delay the switch. " +
+                    "Shabbat Silent then turns on 10 minutes early to be safe, and may turn off late.",
             )
-            OutlinedButton(onClick = { mode.openSettings(context) }) {
-                Text("Mode settings")
-            }
-            // Development only: lets you check the mode and its icon before scheduling exists.
-            Text("Testing", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { mode.setActive(true); onChanged() }, enabled = !active) { Text("Turn on") }
-                OutlinedButton(onClick = { mode.setActive(false); onChanged() }, enabled = active) { Text("Turn off") }
-            }
+            Button(onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri()),
+                )
+            }) { Text("Allow alarms & reminders") }
         }
     }
 }
 
 @Composable
-private fun NextWindowCard() {
-    val result = remember { ShabbatWindows.next(Instant.now(), PREVIEW_PLACE, EngineSettings()) }
-    val fmt = remember { DateTimeFormatter.ofPattern("EEE d MMM, HH:mm").withZone(PREVIEW_PLACE.zoneId) }
+private fun AutomaticCard(automatic: Boolean, onChange: (Boolean) -> Unit) {
     Card {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Next Shabbat (preview: ${PREVIEW_PLACE.name})", fontWeight = FontWeight.Bold)
-            when (result) {
-                is WindowResult.Found -> {
-                    Text("Starts: ${fmt.format(result.window.start)}")
-                    Text("Ends: ${fmt.format(result.window.end)}")
-                }
-                is WindowResult.Unavailable -> Text("Times unavailable here (${result.reason}).")
+        Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Silence phone on Shabbat", fontWeight = FontWeight.Bold)
+                Text(
+                    if (automatic) {
+                        "Shabbat mode turns on at candle lighting and off at havdalah."
+                    } else {
+                        "Off. Your phone won't be silenced on Shabbat until you turn this back on."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(Modifier.size(12.dp))
+            Switch(checked = automatic, onCheckedChange = onChange)
+        }
+    }
+}
+
+@Composable
+private fun TestCard(testing: Boolean, onTest: (Boolean) -> Unit) {
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Test", fontWeight = FontWeight.Bold)
+            Text(
+                "Turns the mode on now and off again after 2 minutes using the same alarms as " +
+                    "on Friday. You can leave the app; check the status bar.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (testing) {
+                OutlinedButton(onClick = { onTest(false) }) { Text("Stop test") }
+            } else {
+                Button(onClick = { onTest(true) }) { Text("Test for 2 minutes") }
             }
         }
     }

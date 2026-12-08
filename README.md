@@ -9,7 +9,32 @@ to havdalah, calculated for the device's location. Yom Tov included.
   the current time. No Android dependencies; fully unit tested.
 - `app/`: the Android app (`app.shabbatsilent`, Android 12+). Creates its own system
   "Shabbat" mode (`AutomaticZenRule`) with a candle icon shown in the status bar and
-  Quick Settings while it's on. Scheduling, location and settings are still to come.
+  Quick Settings while it's on. Switches automatically at candle lighting and havdalah
+  (exact alarms, re-planned after reboots and time changes, plus a daily self-check).
+  Times are for the user's approximate location (checked when the app is opened, no
+  background location) or a city chosen from a built-in list. Minhag settings are still
+  to come.
+
+## How scheduling works
+
+The app never tracks where it is in the week. Every wake-up (alarm, reboot, time or time
+zone change, app update, daily check, app opened) asks `SchedulePlanner` what should be
+true right now and when to wake next, then makes it so. A missed or duplicate wake-up
+corrects itself at the next one. The app only sends the system a state change when its
+plan changes, so it never overrides someone who switched the mode by hand.
+
+## Location
+
+- **No background location.** The app looks up a coarse location only while it's open,
+  and saves it. Android's own location service is used, not Google Play services.
+- **Travel:** when the phone's time zone changes and no longer matches the saved place,
+  the app posts a "Have you travelled?" notification. Opening the app updates the location.
+  Travel within one time zone isn't detected, but there the difference is minutes.
+- **Built-in city list** (about 165 cities with Jewish communities), searchable offline,
+  for anyone who prefers not to share location.
+- **Israel or diaspora** is decided from the coordinates, using a rough outline of Israel.
+- **Shabbat is locked once it starts:** if the place changes during Shabbat, the window
+  that already started keeps its havdalah time; the new place applies from the next one.
 
 ## Engine behaviour
 
