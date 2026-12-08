@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -237,7 +238,23 @@ private fun MainScreen() {
             AppPrefs(context).testUntil = if (start) Instant.now().plus(Duration.ofMinutes(2)) else null
             reload()
         }
+        VersionFooter()
     }
+}
+
+@Composable
+private fun VersionFooter() {
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+    }
+    Text(
+        "Shabbat Silent ${version ?: ""}".trim(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = TextAlign.Center,
+    )
 }
 
 private val dayTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm")
@@ -352,9 +369,13 @@ private fun AutomaticCard(automatic: Boolean, onChange: (Boolean) -> Unit) {
     Card {
         Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Switch automatically", fontWeight = FontWeight.Bold)
+                Text("Silence phone on Shabbat", fontWeight = FontWeight.Bold)
                 Text(
-                    "Turn off when you want your phone on over Shabbat, for example when travelling.",
+                    if (automatic) {
+                        "Shabbat mode turns on at candle lighting and off at havdalah."
+                    } else {
+                        "Off. Your phone won't be silenced on Shabbat until you turn this back on."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
