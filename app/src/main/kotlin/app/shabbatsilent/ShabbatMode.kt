@@ -65,6 +65,19 @@ class ShabbatMode(private val context: Context) {
     }
 
     /**
+     * Changes the line shown under the mode's name in Quick Settings and Settings > Modes
+     * (Android 15+). Reads the rule back first and changes only the description, so the
+     * user's own choices (people, apps, alarms) are kept.
+     */
+    fun setDescription(text: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val id = ruleId ?: return
+        val rule = nm.getAutomaticZenRule(id) ?: return
+        if (rule.triggerDescription == text) return
+        nm.updateAutomaticZenRule(id, AutomaticZenRule.Builder(rule).setTriggerDescription(text).build())
+    }
+
+    /**
      * Opens the system page where the user chooses who and what can get through.
      * Android 15+ has a page for this mode; older versions get the general Do Not Disturb
      * settings, falling back to sound settings if a manufacturer has hidden that page.

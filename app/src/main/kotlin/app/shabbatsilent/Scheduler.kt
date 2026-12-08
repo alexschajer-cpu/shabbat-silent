@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.text.format.DateFormat
 import android.util.Log
 import app.shabbatsilent.engine.Plan
 import app.shabbatsilent.engine.SchedulePlanner
@@ -13,6 +14,8 @@ import app.shabbatsilent.engine.WindowResult
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Brings the system in line with the plan: switches the mode and sets the next alarm.
@@ -57,9 +60,24 @@ object Scheduler {
             val changed = plan.active != mode.lastSetActive
             if (changed || (force && plan.active)) mode.setActive(plan.active)
         }
+        if (mode.hasAccess) mode.setDescription(describe(app, plan))
         setAlarm(app, alarms, plan.wakeAt, exact)
         Log.i(TAG, "active=${plan.active} wakeAt=${plan.wakeAt} exact=$exact force=$force")
         return plan
+    }
+
+    /** The line shown under the mode's name, e.g. "Fri 15:33 – Sat 16:50". */
+    private fun describe(context: Context, plan: Plan): String {
+        val window = plan.window
+        val time = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+        val dayTime = DateTimeFormatter.ofPattern("EEE $time").withZone(ZoneId.systemDefault())
+        val clock = DateTimeFormatter.ofPattern(time).withZone(ZoneId.systemDefault())
+        return when {
+            plan.testing && plan.wakeAt != null -> "Test until ${clock.format(plan.wakeAt)}"
+            window == null || !AppPrefs(context).automatic -> context.getString(R.string.mode_trigger_description)
+            plan.active -> "Until ${dayTime.format(window.end)}"
+            else -> "${dayTime.format(window.start)} – ${dayTime.format(window.end)}"
+        }
     }
 
     /** The current plan, without changing anything. */
