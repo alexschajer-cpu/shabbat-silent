@@ -130,9 +130,9 @@ private fun MainScreen() {
         scope.launch {
             when (val r = LocationFinder.find(context)) {
                 is LocationFinder.Result.Found -> AppPrefs(context).setPlace(r.place, AppPrefs.PlaceSource.CURRENT_LOCATION)
-                LocationFinder.Result.NoPermission -> locationError = "Location permission is off. Choose a city instead, or allow location in Settings."
-                LocationFinder.Result.LocationOff -> locationError = "Location is turned off on this phone. Turn it on, or choose a city."
-                LocationFinder.Result.Failed -> locationError = "Couldn't get your location. Try again, or choose a city."
+                LocationFinder.Result.NoPermission -> locationError = "Location permission is off. Choose your city instead."
+                LocationFinder.Result.LocationOff -> locationError = "Location is turned off on this phone. Turn it on, or choose your city."
+                LocationFinder.Result.Failed -> locationError = "Couldn't get your location. Choose your city instead."
             }
             locating = false
             reload()
@@ -140,7 +140,7 @@ private fun MainScreen() {
     }
 
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) locate() else locationError = "Without location, choose a city instead."
+        if (granted) locate() else locationError = "No problem. Choose your city instead."
     }
     fun useMyLocation() {
         if (LocationFinder.hasPermission(context)) locate()
@@ -198,7 +198,12 @@ private fun MainScreen() {
             return@Column
         }
         if (ui.zoneMismatch && ui.placeName != null && !locating) {
-            TravelCard(ui.placeName!!, onUseLocation = ::useMyLocation, onChooseCity = { pickingCity = true })
+            TravelCard(
+                ui.placeName!!,
+                preferCity = ui.placeSource == AppPrefs.PlaceSource.CITY,
+                onUseLocation = ::useMyLocation,
+                onChooseCity = { pickingCity = true },
+            )
         }
         if (ui.placeName != null) StatusCard(ui)
         PlaceCard(

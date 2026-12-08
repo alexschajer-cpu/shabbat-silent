@@ -36,7 +36,10 @@ import app.shabbatsilent.engine.City
 import java.time.Duration
 import java.time.Instant
 
-/** Where times are calculated for, and the two ways to change it. */
+/**
+ * Where times are calculated for. Location is the main way to set it; the city list is a
+ * fallback, promoted only when location is refused or fails.
+ */
 @Composable
 fun PlaceCard(
     placeName: String?,
@@ -48,36 +51,53 @@ fun PlaceCard(
     onChooseCity: () -> Unit,
 ) {
     val needed = placeName == null
+    var changing by remember { mutableStateOf(false) }
     val colors = if (needed) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
     else CardDefaults.cardColors()
     Card(colors = colors, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (needed) {
                 Text("Where are you?", fontWeight = FontWeight.Bold)
-                Text("Shabbat times depend on where you are. Use your location, or choose a city.")
+                Text("Shabbat times depend on where you are.")
             } else {
-                Text("Times for $placeName", fontWeight = FontWeight.Bold)
-                Text(
-                    when (source) {
-                        AppPrefs.PlaceSource.CURRENT_LOCATION ->
-                            "Your location, updated ${updated?.let(::ago) ?: "recently"}. " +
-                                "Updates when you open the app."
-                        AppPrefs.PlaceSource.CITY, null -> "Chosen city. Stays the same until you change it."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Times for $placeName", fontWeight = FontWeight.Bold)
+                        Text(
+                            when (source) {
+                                AppPrefs.PlaceSource.CURRENT_LOCATION ->
+                                    "Your location, updated ${updated?.let(::ago) ?: "recently"}"
+                                AppPrefs.PlaceSource.CITY, null -> "Chosen city"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (!changing && error == null && !locating) {
+                        TextButton(onClick = { changing = true }) { Text("Change") }
+                    }
+                }
             }
+
             when {
                 locating -> Text("Finding your location…")
                 error != null -> Text(error, color = MaterialTheme.colorScheme.error)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (needed) {
-                    Button(onClick = onUseLocation, enabled = !locating) { Text("Use my location") }
-                } else {
-                    OutlinedButton(onClick = onUseLocation, enabled = !locating) { Text("Use my location") }
+
+            when {
+                // Location refused or failed: the city list becomes the way forward.
+                error != null -> Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(onClick = { changing = false; onChooseCity() }) { Text("Choose city") }
+                    TextButton(onClick = onUseLocation, enabled = !locating) { Text("Try location again") }
                 }
-                OutlinedButton(onClick = onChooseCity) { Text("Choose city") }
+                needed || changing -> Column {
+                    Button(onClick = { changing = false; onUseLocation() }, enabled = !locating) {
+                        Text("Use my location")
+                    }
+                    TextButton(onClick = { changing = false; onChooseCity() }) { Text("or choose a city") }
+                }
             }
         }
     }
@@ -134,16 +154,24 @@ fun CityPicker(onPick: (City) -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-/** The phone's time zone doesn't match the saved place: probably travelled. */
+/**
+ * The phone's time zone doesn't match the saved place: probably travelled. Whoever chose a
+ * city is offered the city list first; everyone else their location.
+ */
 @Composable
-fun TravelCard(placeName: String, onUseLocation: () -> Unit, onChooseCity: () -> Unit) {
+fun TravelCard(placeName: String, preferCity: Boolean, onUseLocation: () -> Unit, onChooseCity: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Have you travelled?", fontWeight = FontWeight.Bold)
             Text("Your phone is in a different time zone, but Shabbat times are still for $placeName.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onUseLocation) { Text("Use my location") }
-                OutlinedButton(onClick = onChooseCity) { Text("Choose city") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (preferCity) {
+                    Button(onClick = onChooseCity) { Text("Choose city") }
+                    TextButton(onClick = onUseLocation) { Text("Use my location") }
+                } else {
+                    Button(onClick = onUseLocation) { Text("Use my location") }
+                    TextButton(onClick = onChooseCity) { Text("Choose city") }
+                }
             }
         }
     }
