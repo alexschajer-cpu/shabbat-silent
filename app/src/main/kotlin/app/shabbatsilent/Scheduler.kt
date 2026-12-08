@@ -60,25 +60,32 @@ object Scheduler {
         if (mode.hasAccess) {
             mode.ensureRule() // Recreates the mode if the user deleted it.
             val changed = plan.active != mode.lastSetActive
-            if (changed || (force && plan.active)) mode.setActive(plan.active)
+            // When the app is about to switch the mode, describe the state it's switching to.
+            val on = if (changed) plan.active else mode.isActive
+            // The description goes first: updating it makes Android forget the mode's on/off
+            // state, so the state is sent again afterwards. Manual switches by the user are kept
+            // by Android as an override, so re-sending doesn't undo them.
+            val described = mode.setDescription(describe(app, plan, on))
+            if (changed || described || (force && plan.active)) mode.setActive(plan.active)
         }
-        if (mode.hasAccess) mode.setDescription(describe(app, plan, mode))
         setAlarm(app, alarms, plan.wakeAt, exact)
         Log.i(TAG, "active=${plan.active} wakeAt=${plan.wakeAt} exact=$exact force=$force")
         return plan
     }
 
     /** The line shown under the mode's name, e.g. "Fri 15:33 – Sat 16:50". */
-    private fun describe(context: Context, plan: Plan, mode: ShabbatMode): String {
+    private fun describe(context: Context, plan: Plan, isOn: Boolean): String {
         val window = plan.window
         // Android 15+ can tell us whether the mode is actually on, so a manual switch in
         // Quick Settings can be described as such instead of showing Shabbat times.
         val canReadState = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
-        val on = canReadState && mode.isActive
+        val on = canReadState && isOn
         val time = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
         val dayTime = DateTimeFormatter.ofPattern("EEE $time").withZone(ZoneId.systemDefault())
         val clock = DateTimeFormatter.ofPattern(time).withZone(ZoneId.systemDefault())
         return when {
+            plan.testing && plan.wakeAt != null && canReadState && !on ->
+                "Test until ${clock.format(plan.wakeAt)}, turned off"
             plan.testing && plan.wakeAt != null -> "Test until ${clock.format(plan.wakeAt)}"
             canReadState && on && !plan.active -> context.getString(R.string.mode_manual_on_description)
             canReadState && !on && plan.active -> context.getString(R.string.mode_manual_off_description)

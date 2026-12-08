@@ -72,21 +72,30 @@ class ShabbatMode(private val context: Context) {
 
     fun setActive(active: Boolean) {
         val id = ensureRule() ?: return
+        val changed = active != lastSetActive
         nm.setAutomaticZenRuleState(id, condition(active))
         prefs.edit { putBoolean(KEY_ACTIVE, active) }
+        if (changed) EventLog(context).add(if (active) "App turned the mode on" else "App turned the mode off")
     }
 
     /**
      * Changes the line shown under the mode's name in Quick Settings and Settings > Modes
      * (Android 15+). Reads the rule back first and changes only the description, so the
      * user's own choices (people, apps, alarms) are kept.
+     *
+     * Careful: Android forgets the on/off state the app last sent whenever the app updates
+     * its mode, so the mode drops to off (unless the user switched it on by hand). Call
+     * [setActive] after this whenever it returns true.
+     *
+     * @return true if the rule was updated.
      */
-    fun setDescription(text: String) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-        val id = ruleId ?: return
-        val rule = nm.getAutomaticZenRule(id) ?: return
-        if (rule.triggerDescription == text) return
+    fun setDescription(text: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return false
+        val id = ruleId ?: return false
+        val rule = nm.getAutomaticZenRule(id) ?: return false
+        if (rule.triggerDescription == text) return false
         nm.updateAutomaticZenRule(id, AutomaticZenRule.Builder(rule).setTriggerDescription(text).build())
+        return true
     }
 
     /**
