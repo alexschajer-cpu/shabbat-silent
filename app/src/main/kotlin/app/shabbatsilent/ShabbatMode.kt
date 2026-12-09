@@ -2,7 +2,6 @@ package app.shabbatsilent
 
 import android.app.AutomaticZenRule
 import android.app.NotificationManager
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -13,6 +12,8 @@ import android.provider.Settings
 import android.service.notification.Condition
 import android.service.notification.ZenPolicy
 import androidx.core.content.edit
+import app.shabbatsilent.engine.ModeControl
+import app.shabbatsilent.engine.ModeLine
 
 /**
  * The app's own "Shabbat" mode: a system Do Not Disturb rule (AutomaticZenRule) that this
@@ -20,7 +21,7 @@ import androidx.core.content.edit
  * own icon; on 12 to 14 it appears as a Do Not Disturb schedule. What gets through
  * (contacts, alarms, apps) is customised by the user in system Settings, not in this app.
  */
-class ShabbatMode(private val context: Context) {
+class ShabbatMode(private val context: Context) : ModeControl {
 
     private val nm = context.getSystemService(NotificationManager::class.java)
     private val prefs = context.getSharedPreferences("shabbat_mode", Context.MODE_PRIVATE)
@@ -39,13 +40,14 @@ class ShabbatMode(private val context: Context) {
     val disabledInSettings: Boolean
         get() = ruleId?.let { nm.getAutomaticZenRule(it)?.isEnabled == false } ?: false
 
-    /**
-     * The state this app last asked the system for. The scheduler only sends a change when
-     * this differs, so it never fights a user who switched the mode by hand in Quick Settings.
-     */
-    val lastSetActive: Boolean get() = prefs.getBoolean(KEY_ACTIVE, false)
+    /** The state this app last asked the system for. Only used to log changes. */
+    private val lastSetActive: Boolean get() = prefs.getBoolean(KEY_ACTIVE, false)
 
-    /** True while the mode is on. */
+    /** The mode's real state on Android 15+, including a switch made by hand. */
+    override val isOn: Boolean?
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) isActive else null
+
+    /** True while the mode is on (before Android 15: what the app last asked for). */
     val isActive: Boolean
         get() {
             val id = ruleId ?: return false
@@ -71,6 +73,8 @@ class ShabbatMode(private val context: Context) {
         return id
     }
 
+    override fun setOn(on: Boolean) = setActive(on)
+
     fun setActive(active: Boolean) {
         val id = ensureRule() ?: return
         val changed = active != lastSetActive
@@ -86,13 +90,14 @@ class ShabbatMode(private val context: Context) {
      * renamed the mode, their name is kept.
      *
      * Careful: Android forgets the on/off state the app last sent whenever the app updates
-     * its mode, so the mode drops to off (unless the user switched it on by hand). Call
-     * [setActive] after this whenever it returns true.
+     * its mode, so the mode drops to off (unless the user switched it on by hand). ModeSync
+     * sends the state again whenever this returns true.
      *
      * @return true if the rule was updated.
      */
-    fun setLabels(name: String, description: String): Boolean {
+    override fun setLabels(name: String, line: ModeLine): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return false
+        val description = ModeText.line(context, line)
         val id = ruleId ?: return false
         val rule = nm.getAutomaticZenRule(id) ?: return false
         // A name that isn't the last one the app set means the user renamed the mode.
@@ -120,14 +125,7 @@ class ShabbatMode(private val context: Context) {
             add(Intent("android.settings.ZEN_MODE_SETTINGS"))
             add(Intent(Settings.ACTION_SOUND_SETTINGS))
         }
-        for (intent in candidates) {
-            try {
-                from.startActivity(intent)
-                return
-            } catch (_: ActivityNotFoundException) {
-                // Try the next one.
-            }
-        }
+        from.openFirst(*candidates.toTypedArray())
     }
 
     private fun buildRule(): AutomaticZenRule {

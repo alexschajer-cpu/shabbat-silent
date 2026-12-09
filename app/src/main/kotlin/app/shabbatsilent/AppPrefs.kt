@@ -27,18 +27,19 @@ class AppPrefs(context: Context) {
     /** Where times are calculated for. Null until the user chooses. */
     val place: Place?
         get() {
-            val zone = prefs.getString("place_zone", null) ?: return null
+            val zone = prefs.getString("place_zone", null)
+                ?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: return null
             return Place(
                 name = prefs.getString("place_name", "") ?: "",
                 latitude = Double.fromBits(prefs.getLong("place_lat", 0L)),
                 longitude = Double.fromBits(prefs.getLong("place_lon", 0L)),
-                zoneId = ZoneId.of(zone),
+                zoneId = zone,
                 inIsrael = prefs.getBoolean("place_israel", false),
             )
         }
 
     val placeSource: PlaceSource?
-        get() = prefs.getString("place_source", null)?.let(PlaceSource::valueOf)
+        get() = prefs.getString("place_source", null)?.let { runCatching { PlaceSource.valueOf(it) }.getOrNull() }
 
     /** When the place was last set or confirmed. */
     val placeUpdated: Instant?
@@ -62,7 +63,9 @@ class AppPrefs(context: Context) {
         get() {
             val start = prefs.getLong("lock_start", 0L).takeIf { it > 0 } ?: return null
             val end = prefs.getLong("lock_end", 0L)
-            val days = prefs.getString("lock_days", "")!!.split(',').filter { it.isNotBlank() }.map(LocalDate::parse)
+            val days = (prefs.getString("lock_days", "") ?: "").split(',').filter { it.isNotBlank() }
+                .map { runCatching { LocalDate.parse(it) }.getOrNull() ?: return null }
+            if (end <= start) return null
             return QuietWindow(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end), days)
         }
         set(value) = prefs.edit {

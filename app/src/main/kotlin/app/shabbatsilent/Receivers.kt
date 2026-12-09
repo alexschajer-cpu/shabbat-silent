@@ -23,7 +23,7 @@ class SystemEventReceiver : BroadcastReceiver() {
                 EventLog(context).add(
                     if (intent.action == Intent.ACTION_BOOT_COMPLETED) "Phone restarted" else "App updated",
                 )
-                Scheduler.run(context, force = true)
+                Scheduler.run(context)
             }
             Intent.ACTION_TIMEZONE_CHANGED -> {
                 Scheduler.run(context)
@@ -31,8 +31,9 @@ class SystemEventReceiver : BroadcastReceiver() {
                 TravelNotifier.check(context)
             }
             // The mode was switched or changed outside the app, for example by hand in Quick
-            // Settings: update its description. Not on removal: if the user deleted the mode,
-            // it comes back at the next check rather than instantly in front of them.
+            // Settings or re-enabled in Settings: bring it back in line. Not on removal: if the
+            // user deleted the mode, it comes back at the next check rather than instantly in
+            // front of them.
             NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED -> {
                 val status = intent.getIntExtra(NotificationManager.EXTRA_AUTOMATIC_ZEN_RULE_STATUS, -1)
                 EventLog(context).add(
