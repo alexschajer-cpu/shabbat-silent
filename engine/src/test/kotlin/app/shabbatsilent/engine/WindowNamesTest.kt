@@ -9,7 +9,7 @@ class WindowNamesTest {
         WindowNames.title(days.map(LocalDate::parse), israel)
 
     @Test fun weeklyParsha() {
-        assertEquals("Shabbat Miketz", name("2026-12-12"))
+        assertEquals("Shabbat Mikeitz (Chanukah)", name("2026-12-12"))
         assertEquals("Shabbat Vayigash", name("2026-12-19"))
         assertEquals("Shabbat Nitzavim-Vayeilech", name("2026-09-05"))
     }

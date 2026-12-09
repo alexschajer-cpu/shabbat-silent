@@ -30,9 +30,10 @@ object SchedulePlanner {
      * @param earlyStart how much earlier than candle lighting to treat the window as started.
      *   Zero with exact alarms. Without them Android may deliver the start alarm up to this
      *   much early, and turning on a little early is the safe direction.
-     * @param locked the window that was active at the last wake-up. While it lasts it wins
-     *   over [result], so a location change during Shabbat can never end it early. A new
-     *   place only applies from the next window.
+     * @param locked the window that was active at the last wake-up. From its candle lighting
+     *   until it ends it wins over [result], so a change of place or settings during Shabbat
+     *   can never end it early; it can only make it longer. Shorter times apply from the next
+     *   window.
      */
     fun plan(
         now: Instant,
@@ -51,8 +52,14 @@ object SchedulePlanner {
         if (!enabled) {
             return Plan(active = false, wakeAt = null, window = window, unavailable = unavailable)
         }
-        if (locked != null && !now.isBefore(locked.start.minus(earlyStart)) && now.isBefore(locked.end)) {
-            return Plan(active = true, wakeAt = locked.end, window = locked, unavailable = null)
+        // Never end Shabbat early: from candle lighting to havdalah the locked window holds,
+        // and a change can only make it longer (when the new calculation is for the same days
+        // and ends later). Before candle lighting, the new calculation decides, so switching
+        // early Shabbat off takes effect.
+        if (locked != null && !now.isBefore(locked.candleLighting) && now.isBefore(locked.end)) {
+            val longer = window?.takeIf { w -> w.days.any { it in locked.days } && w.end.isAfter(locked.end) }
+            val held = if (longer != null) locked.copy(end = longer.end) else locked
+            return Plan(active = true, wakeAt = held.end, window = held, unavailable = null)
         }
         if (window == null) {
             return Plan(active = false, wakeAt = null, window = null, unavailable = unavailable)

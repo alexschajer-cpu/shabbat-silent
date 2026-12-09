@@ -1,5 +1,6 @@
 package app.shabbatsilent.engine
 
+import com.kosherjava.zmanim.AstronomicalCalendar
 import com.kosherjava.zmanim.ZmanimCalendar
 import com.kosherjava.zmanim.hebrewcalendar.JewishCalendar
 import com.kosherjava.zmanim.util.GeoLocation
@@ -50,12 +51,14 @@ object ShabbatWindows {
             }
 
             val eve = run.first().minusDays(1)
-            val start = candleLighting(eve, place, settings)
+            val candles = candleLighting(eve, place, settings)
                 ?: return WindowResult.Unavailable(eve, WindowResult.Reason.NO_SUNSET)
-            val (end, fallback) = havdalah(run.last(), place, settings)
+            val start = earlyStart(run, place, settings)?.takeIf { it.isBefore(candles) } ?: candles
+            val (havdalah, fallback) = havdalah(run.last(), place, settings)
                 ?: return WindowResult.Unavailable(run.last(), WindowResult.Reason.NO_SUNSET)
+            val end = havdalah.plus(settings.extraMinutesAfter.toLong(), ChronoUnit.MINUTES)
 
-            if (end.isAfter(now)) return WindowResult.Found(QuietWindow(start, end, run, fallback))
+            if (end.isAfter(now)) return WindowResult.Found(QuietWindow(start, end, run, fallback, candles))
             day = run.last().plusDays(1)
         }
         return WindowResult.Unavailable(lastDay, WindowResult.Reason.NOTHING_IN_RANGE)
@@ -64,10 +67,23 @@ object ShabbatWindows {
     /** True if [date]'s daytime is Shabbat, or Yom Tov when Yom Tov is included. */
     fun isQuietDay(date: LocalDate, place: Place, settings: Settings): Boolean =
         if (settings.includeYomTov) {
-            JewishCalendar(date).apply { inIsrael = place.inIsrael }.isAssurBemelacha
+            JewishCalendar(date).apply { inIsrael = settings.israelCalendar(place) }.isAssurBemelacha
         } else {
             date.dayOfWeek == DayOfWeek.SATURDAY
         }
+
+    /**
+     * Early Shabbat applies only to an ordinary Friday night: the window starts on a Saturday
+     * that isn't Yom Tov. Windows that start with Yom Tov (including Shavuot) don't move.
+     */
+    private fun earlyStart(run: List<LocalDate>, place: Place, settings: Settings): Instant? {
+        val time = settings.earlyShabbat ?: return null
+        val first = run.first()
+        if (first.dayOfWeek != DayOfWeek.SATURDAY) return null
+        val yomTov = JewishCalendar(first).apply { inIsrael = settings.israelCalendar(place) }.isYomTovAssurBemelacha
+        if (yomTov) return null
+        return first.minusDays(1).atTime(time).atZone(place.zoneId).toInstant().truncatedTo(ChronoUnit.MINUTES)
+    }
 
     fun candleLightingMinutes(place: Place, settings: Settings): Int =
         settings.candleLightingMinutes ?: if (isJerusalem(place)) 40 else 18
@@ -83,17 +99,15 @@ object ShabbatWindows {
             ?.truncatedTo(ChronoUnit.MINUTES)
 
     /**
-     * Havdalah for [date], and whether the 72-minute fallback was used.
+     * Havdalah for [date] (before the safety margin), and whether the 72-minute fallback was used.
      * Null only when there is no sunset at all.
      */
     private fun havdalah(date: LocalDate, place: Place, settings: Settings): Pair<Instant, Boolean>? {
         val cal = calendar(date, place)
         val sunset = cal.seaLevelSunset ?: return null
-        val chosen = when (settings.havdalah) {
-            HavdalahOpinion.DEGREES_8_5 -> cal.tzaisGeonim8Point5Degrees
-            HavdalahOpinion.MINUTES_42 -> sunset.plus(42, ChronoUnit.MINUTES)
-            HavdalahOpinion.MINUTES_50 -> sunset.plus(50, ChronoUnit.MINUTES)
-            HavdalahOpinion.MINUTES_72 -> sunset.plus(72, ChronoUnit.MINUTES)
+        val chosen = when (val h = settings.havdalah) {
+            is Havdalah.Degrees -> cal.getSunsetOffsetByDegrees(AstronomicalCalendar.GEOMETRIC_ZENITH + h.degrees)
+            is Havdalah.Minutes -> sunset.plus(h.minutes.toLong(), ChronoUnit.MINUTES)
         }
         return if (chosen != null) ceilToMinute(chosen) to false
         else ceilToMinute(sunset.plus(FALLBACK_MINUTES, ChronoUnit.MINUTES)) to true

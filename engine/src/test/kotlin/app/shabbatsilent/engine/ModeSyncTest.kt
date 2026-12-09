@@ -71,7 +71,7 @@ class ModeSyncTest {
     private val afterHavdalah = Instant.parse("2026-12-12T16:50:00Z")
 
     private fun FakeAndroidMode.sync(now: Instant, testUntil: Instant? = null) =
-        ModeSync.apply(planAt(now, testUntil), this, "Shabbat Miketz", automatic = true)
+        ModeSync.apply(planAt(now, testUntil), this, "Shabbat Mikeitz", automatic = true)
 
     @Test fun turnsOnAtCandleLightingAndStaysOnWhenTheLineChanges() {
         // The 0.3.x bug: the line changed straight after switching on, which dropped the state.
