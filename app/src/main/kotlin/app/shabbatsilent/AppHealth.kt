@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.core.net.toUri
@@ -37,6 +38,10 @@ object AppHealth {
     fun mayBePaused(context: Context): Boolean =
         runCatching { !context.packageManager.isAutoRevokeWhitelisted }.getOrDefault(false)
 
+    /** Battery optimisation is on for the app (the default; "Unrestricted" turns it off). */
+    fun batteryOptimised(context: Context): Boolean =
+        !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
     fun backgroundRestricted(context: Context): Boolean {
         val restricted = context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
         val bucket = context.getSystemService(UsageStatsManager::class.java).appStandbyBucket
@@ -53,9 +58,11 @@ object AppHealth {
             HealthInput(
                 automatic = prefs.automatic,
                 hasAccess = mode.hasAccess,
+                modeDeleted = mode.deletedByUser,
                 disabledInSettings = mode.hasAccess && mode.disabledInSettings,
                 exactAlarms = exactAlarms(context),
                 mayBePaused = mayBePaused(context),
+                batteryOptimised = batteryOptimised(context),
                 backgroundRestricted = backgroundRestricted(context),
                 stalled = prefs.stalled,
                 alarmLate = prefs.alarmLate,
@@ -149,6 +156,10 @@ object AppHealth {
     fun describe(context: Context, p: Problem): String = when (p) {
         Problem.NoAccess ->
             "Shabbat Silent no longer has Modes access, so it can't silence your phone."
+        Problem.ModeDeleted ->
+            "Shabbat mode was deleted, so Shabbat Silent can't silence your phone."
+        Problem.BatteryOptimised ->
+            "Some phones put apps to sleep to save battery, which stops their alarms."
         Problem.DisabledInSettings ->
             "Shabbat mode is switched off in your phone's Modes settings, so it can't turn on."
         Problem.BackgroundRestricted ->

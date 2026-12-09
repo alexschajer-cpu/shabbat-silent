@@ -58,10 +58,28 @@ class ShabbatMode(private val context: Context) : ModeControl {
             }
         }
 
-    /** Creates the mode if it doesn't exist yet. Returns its id, or null without access. */
+    /**
+     * The user deleted the mode in Settings. It isn't recreated behind their back: the app
+     * says so and offers to restore it ([restore]).
+     */
+    var deletedByUser: Boolean
+        get() = prefs.getBoolean(KEY_DELETED, false)
+        set(value) = prefs.edit { putBoolean(KEY_DELETED, value) }
+
+    /** Recreates a mode the user deleted, at their request. */
+    fun restore(): String? {
+        deletedByUser = false
+        return ensureRule()
+    }
+
+    /**
+     * Creates the mode if it doesn't exist yet. Returns its id, or null without access or
+     * when the user deleted it.
+     */
     fun ensureRule(): String? {
         if (!hasAccess) return null
         ruleId?.let { return it }
+        if (deletedByUser) return null
         val id = nm.addAutomaticZenRule(buildRule())
         // A new rule starts off. Forget what was sent to any old one (deleted by the user, or
         // removed by Android when Modes access was revoked), so the scheduler sends it again.
@@ -180,6 +198,7 @@ class ShabbatMode(private val context: Context) : ModeControl {
     companion object {
         private const val KEY_RULE_ID = "rule_id"
         private const val KEY_ACTIVE = "active"
+        private const val KEY_DELETED = "deleted_by_user"
         private const val KEY_NAME = "name"
         private val CONDITION_ID: Uri = "condition://app.shabbatsilent/shabbat".toUri()
 

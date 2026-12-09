@@ -109,7 +109,7 @@ private data class UiState(
 ) {
     /** Settings that keep the app switching on time aren't set yet. */
     val needsSetup: Boolean
-        get() = problems.any { it == Problem.InexactAlarms || it == Problem.MayBePaused }
+        get() = problems.any { it in Problem.SETUP }
 
     /** On, but not because of Shabbat Silent: someone turned it on in Quick Settings. */
     val manuallyOn: Boolean
@@ -250,6 +250,12 @@ private fun MainScreen() {
             AccessCard()
             return@Column
         }
+        if (Problem.ModeDeleted in ui.problems) {
+            ModeDeletedCard(
+                onRestore = { ShabbatMode(context).restore(); reload() },
+                onStop = { AppPrefs(context).automatic = false; reload() },
+            )
+        }
         HeldUpCard(ui.problems, onDismiss = { AppHealth.dismissNotices(context); reload() })
         if (ui.needsSetup && !ui.setupSkipped) {
             RunOnTimeCard(ui.problems, onSkip = { AppPrefs(context).setupSkipped = true; reload() })
@@ -265,7 +271,12 @@ private fun MainScreen() {
         }
         if (ui.disabledInSettings) DisabledInSettingsCard()
         if (ui.placeName != null) {
-            AutomaticCard(ui.automatic) { AppPrefs(context).automatic = it; reload() }
+            AutomaticCard(ui.automatic) {
+                AppPrefs(context).automatic = it
+                // Switching on is a clear request, so a deleted mode comes back.
+                if (it) ShabbatMode(context).restore()
+                reload()
+            }
             StatusCard(ui)
         }
         PlaceCard(
@@ -505,6 +516,17 @@ private fun RunOnTimeCard(problems: List<Problem>, onSkip: (() -> Unit)?) {
                 action = "Turn off",
                 onClick = { AppHealth.openUnusedAppSettings(context) },
             )
+            SetupItem(
+                title = "Battery: Unrestricted",
+                text = "Some phones put apps to sleep to save battery, which stops their alarms. " +
+                    "Open App info, tap Battery (or App battery usage) and choose Unrestricted. " +
+                    "Shabbat Silent does almost nothing in the background, so this doesn't use " +
+                    "more battery.",
+                done = Problem.BatteryOptimised !in problems,
+                doneLabel = "Unrestricted",
+                action = "Open App info",
+                onClick = { AppHealth.appInfo(context) },
+            )
             if (onSkip != null) TextButton(onClick = onSkip) { Text("Not now") }
         }
     }
@@ -519,6 +541,23 @@ private fun SetupItem(title: String, text: String, done: Boolean, doneLabel: Str
         } else {
             Text(text, style = MaterialTheme.typography.bodySmall)
             Button(onClick = onClick) { Text(action) }
+        }
+    }
+}
+
+@Composable
+private fun ModeDeletedCard(onRestore: () -> Unit, onStop: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Shabbat mode was deleted", fontWeight = FontWeight.Bold)
+            Text(
+                "Shabbat Silent can't silence your phone without it. Restore it to keep going " +
+                    "(you'll need to choose who can reach you again), or stop silencing on Shabbat.",
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onRestore) { Text("Restore") }
+                TextButton(onClick = onStop) { Text("Stop silencing") }
+            }
         }
     }
 }

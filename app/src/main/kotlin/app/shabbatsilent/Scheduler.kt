@@ -63,8 +63,10 @@ object Scheduler {
             prefs.lockedPlaceName = null
         }
 
+        // Without access Android removes the mode; once access is back, it's recreated.
+        if (!mode.hasAccess) mode.deletedByUser = false
         if (mode.hasAccess) {
-            mode.ensureRule() // Recreates the mode if it's missing.
+            mode.ensureRule() // Recreates the mode if it's missing, unless the user deleted it.
             ModeSync.apply(plan, mode, title(app, plan), prefs.automatic)
         }
         setAlarm(app, alarms, plan.wakeAt, exact)

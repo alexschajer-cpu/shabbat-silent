@@ -8,6 +8,9 @@ sealed interface Problem {
     /** The app no longer has Modes (Do Not Disturb) access. */
     data object NoAccess : Problem
 
+    /** The user deleted the mode. The app doesn't recreate it without asking. */
+    data object ModeDeleted : Problem
+
     /** "Allow Shabbat mode" is switched off in the phone's Modes settings. */
     data object DisabledInSettings : Problem
 
@@ -26,16 +29,26 @@ sealed interface Problem {
     /** Android may pause the app if it isn't opened for a few months, which cancels its alarms. */
     data object MayBePaused : Problem
 
+    /** Battery optimisation is on: some phones then put the app to sleep and drop its alarms. */
+    data object BatteryOptimised : Problem
+
     /** Problems worth a notification. The others are setup advice, shown in the app. */
-    val serious: Boolean get() = this !is InexactAlarms && this !is MayBePaused
+    val serious: Boolean get() = this !in SETUP
+
+    companion object {
+        /** Phone settings the setup step asks for. */
+        val SETUP: Set<Problem> = setOf(InexactAlarms, MayBePaused, BatteryOptimised)
+    }
 }
 
 data class HealthInput(
     val automatic: Boolean,
     val hasAccess: Boolean,
+    val modeDeleted: Boolean,
     val disabledInSettings: Boolean,
     val exactAlarms: Boolean,
     val mayBePaused: Boolean,
+    val batteryOptimised: Boolean,
     val backgroundRestricted: Boolean,
     /** Stored notices, kept until the user dismisses them. */
     val stalled: Problem.Stalled?,
@@ -60,12 +73,14 @@ object Health {
         if (!i.automatic) return emptyList()
         return buildList {
             if (!i.hasAccess) add(Problem.NoAccess)
+            if (i.hasAccess && i.modeDeleted) add(Problem.ModeDeleted)
             if (i.disabledInSettings) add(Problem.DisabledInSettings)
             if (i.backgroundRestricted) add(Problem.BackgroundRestricted)
             i.stalled?.let(::add)
             i.alarmLate?.let(::add)
             if (!i.exactAlarms) add(Problem.InexactAlarms)
             if (i.mayBePaused) add(Problem.MayBePaused)
+            if (i.batteryOptimised) add(Problem.BatteryOptimised)
         }
     }
 

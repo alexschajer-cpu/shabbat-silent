@@ -14,8 +14,8 @@ class HealthTest {
     private fun later(h: Long) = now.plus(Duration.ofHours(h))
 
     private val healthy = HealthInput(
-        automatic = true, hasAccess = true, disabledInSettings = false, exactAlarms = true,
-        mayBePaused = false, backgroundRestricted = false, stalled = null, alarmLate = null,
+        automatic = true, hasAccess = true, modeDeleted = false, disabledInSettings = false, exactAlarms = true,
+        mayBePaused = false, batteryOptimised = false, backgroundRestricted = false, stalled = null, alarmLate = null,
     )
 
     @Test fun `nothing wrong`() = assertEquals(emptyList(), Health.problems(healthy))
@@ -24,8 +24,8 @@ class HealthTest {
         assertEquals(emptyList(), Health.problems(healthy.copy(automatic = false, hasAccess = false)))
 
     @Test fun `setup advice is not serious`() {
-        val p = Health.problems(healthy.copy(exactAlarms = false, mayBePaused = true))
-        assertEquals(listOf(Problem.InexactAlarms, Problem.MayBePaused), p)
+        val p = Health.problems(healthy.copy(exactAlarms = false, mayBePaused = true, batteryOptimised = true))
+        assertEquals(listOf(Problem.InexactAlarms, Problem.MayBePaused, Problem.BatteryOptimised), p)
         assertTrue(p.none { it.serious })
     }
 
@@ -33,6 +33,18 @@ class HealthTest {
         val p = Health.problems(healthy.copy(hasAccess = false, backgroundRestricted = true))
         assertTrue(p.all { it.serious })
     }
+
+    @Test fun `a deleted mode is serious`() {
+        val p = Health.problems(healthy.copy(modeDeleted = true))
+        assertEquals(listOf<Problem>(Problem.ModeDeleted), p)
+        assertTrue(p.single().serious)
+    }
+
+    @Test fun `without access, only the access problem`() =
+        assertEquals(listOf<Problem>(Problem.NoAccess), Health.problems(healthy.copy(hasAccess = false, modeDeleted = true)))
+
+    @Test fun `a deleted mode doesn't matter while switching is off`() =
+        assertEquals(emptyList(), Health.problems(healthy.copy(automatic = false, modeDeleted = true)))
 
     // Daily check
 

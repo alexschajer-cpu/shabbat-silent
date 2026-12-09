@@ -35,9 +35,9 @@ class SystemEventReceiver : BroadcastReceiver() {
                 TravelNotifier.check(context)
             }
             // The mode was switched or changed outside the app, for example by hand in Quick
-            // Settings or re-enabled in Settings: bring it back in line. Not on removal: if the
-            // user deleted the mode, it comes back at the next check rather than instantly in
-            // front of them.
+            // Settings or re-enabled in Settings: bring it back in line. If the user deleted the
+            // mode, it isn't recreated: the app tells them and offers to restore it. (Android
+            // also removes it when Modes access is revoked; that isn't the user deleting it.)
             NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED -> {
                 val status = intent.getIntExtra(NotificationManager.EXTRA_AUTOMATIC_ZEN_RULE_STATUS, -1)
                 EventLog(context).add(
@@ -61,7 +61,11 @@ class SystemEventReceiver : BroadcastReceiver() {
                     prefs.testUntil = null
                     EventLog(context).add("Test stopped: mode turned off by hand")
                 }
-                if (status != NotificationManager.AUTOMATIC_RULE_STATUS_REMOVED) Scheduler.run(context)
+                if (status == NotificationManager.AUTOMATIC_RULE_STATUS_REMOVED) {
+                    val mode = ShabbatMode(context)
+                    if (mode.hasAccess && mode.ruleId == null) mode.deletedByUser = true
+                }
+                Scheduler.run(context)
             }
             Intent.ACTION_TIME_CHANGED -> Scheduler.run(context, Scheduler.Trigger.CLOCK_CHANGED)
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> Scheduler.run(context)
