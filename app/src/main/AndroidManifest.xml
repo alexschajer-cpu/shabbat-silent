@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Lets the app create and switch its own "Shabbat" mode. Granted by the user in Settings. -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
@@ -11,6 +12,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- "Have you travelled?" reminder when the phone's time zone changes. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Added by WorkManager for foreground work, which this app never does. Removed so the
+         app doesn't declare a foreground service it doesn't have. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
 
     <application
         android:name=".ShabbatSilentApp"
@@ -34,6 +38,10 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            tools:node="remove" />
 
         <receiver android:name=".AlarmReceiver" android:exported="false" />
 

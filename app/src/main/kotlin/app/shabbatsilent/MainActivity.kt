@@ -336,13 +336,16 @@ private fun VersionFooter() {
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
     }
-    Text(
-        "Shabbat Silent ${version ?: ""}".trim(),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth(),
-        textAlign = TextAlign.Center,
-    )
+    var about by remember { mutableStateOf(false) }
+    if (about) AboutScreen(version) { about = false }
+    TextButton(onClick = { about = true }, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "Shabbat Silent ${version ?: ""} · About".replace("  ", " "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 /** Formats that follow the phone's 12/24-hour setting. */

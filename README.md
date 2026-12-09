@@ -63,3 +63,11 @@ Needs JDK 17+ and the Android SDK (platform 37.1). With `ANDROID_HOME` set, or
 ./gradlew :app:assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:installDebug     # install on a connected phone
 ```
+
+## Releasing
+
+- Release builds are signed with the upload key from `keystore.properties` (gitignored),
+  or from the `SS_UPLOAD_*` environment variables. Without either, they're unsigned.
+- `./gradlew :app:bundleRelease` builds the `.aab` for the Play Store.
+- Store listing text, graphics and Play Console answers: `docs/play-store/`.
+- Privacy policy: `docs/privacy.md`.
