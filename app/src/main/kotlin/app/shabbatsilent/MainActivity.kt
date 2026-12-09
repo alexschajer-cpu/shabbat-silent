@@ -104,12 +104,7 @@ private data class UiState(
     val customs: String,
     /** What may stop the phone being silenced on time. */
     val problems: List<Problem>,
-    /** The user chose "Not now" on the run-on-time step. */
-    val setupSkipped: Boolean,
 ) {
-    /** Settings that keep the app switching on time aren't set yet. */
-    val needsSetup: Boolean
-        get() = problems.any { it in Problem.SETUP }
 
     /** On, but not because of Shabbat Silent: someone turned it on in Quick Settings. */
     val manuallyOn: Boolean
@@ -144,7 +139,6 @@ private fun load(context: Context, apply: Boolean): UiState {
         offerTravelReminders = place != null && !TravelNotifier.canNotify(context) && !prefs.travelRemindersDismissed,
         disabledInSettings = ShabbatMode(context).disabledInSettings,
         problems = AppHealth.problems(context),
-        setupSkipped = prefs.setupSkipped,
     )
 }
 
@@ -158,6 +152,7 @@ private fun MainScreen() {
     var locationError by remember { mutableStateOf<String?>(null) }
     var pickingCity by remember { mutableStateOf(false) }
     var editingCustoms by remember { mutableStateOf(false) }
+    var showReliability by remember { mutableStateOf(false) }
 
     fun reload() {
         ui = load(context, apply = true)
@@ -225,6 +220,7 @@ private fun MainScreen() {
             onDismiss = { editingCustoms = false },
         )
     }
+    if (showReliability) ReliabilityScreen(ui.problems, onDismiss = { showReliability = false })
     if (pickingCity) {
         CityPicker(
             onPick = { city ->
@@ -257,10 +253,6 @@ private fun MainScreen() {
             )
         }
         HeldUpCard(ui.problems, onDismiss = { AppHealth.dismissNotices(context); reload() })
-        if (ui.needsSetup && !ui.setupSkipped) {
-            RunOnTimeCard(ui.problems, onSkip = { AppPrefs(context).setupSkipped = true; reload() })
-            return@Column
-        }
         if (ui.zoneMismatch && ui.placeName != null && !locating) {
             TravelCard(
                 ui.placeName!!,
@@ -302,7 +294,7 @@ private fun MainScreen() {
                 onDismiss = { AppPrefs(context).travelRemindersDismissed = true; reload() },
             )
         }
-        if (ui.needsSetup) RunOnTimeCard(ui.problems, onSkip = null)
+        if (Problem.InexactAlarms in ui.problems) ExactAlarmCard()
         OutlinedButton(onClick = { ShabbatMode(context).openSettings(context) }) {
             Text("Choose who can reach you")
         }
@@ -311,6 +303,7 @@ private fun MainScreen() {
             EventLog(context).add(if (start) "Test started" else "Test stopped")
             reload()
         }
+        TextButton(onClick = { showReliability = true }) { Text("Reliability settings") }
         RecentActivity(ui.log)
         VersionFooter()
     }
@@ -485,62 +478,17 @@ private fun AccessCard() {
     }
 }
 
-/**
- * Two phone settings that keep the switching on time. A setup step until the user chooses
- * "Not now" ([onSkip] set); after that a reminder further down.
- */
 @Composable
-private fun RunOnTimeCard(problems: List<Problem>, onSkip: (() -> Unit)?) {
+private fun ExactAlarmCard() {
     val context = LocalContext.current
-    val inexact = Problem.InexactAlarms in problems
-    val mayBePaused = Problem.MayBePaused in problems
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Make sure it switches on time", fontWeight = FontWeight.Bold)
-            SetupItem(
-                title = "Alarms & reminders",
-                text = "Lets Shabbat mode turn on at the exact minute of candle lighting. Without " +
-                    "it, Android can delay the switch, so Shabbat Silent turns on 10 minutes early " +
-                    "instead and may turn off late.",
-                done = !inexact,
-                doneLabel = "Allowed",
-                action = "Allow",
-                onClick = { AppHealth.openExactAlarms(context) },
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Allow exact timing", fontWeight = FontWeight.Bold)
+            Text(
+                "Without the \"Alarms & reminders\" permission, Android can delay the switch. " +
+                    "Shabbat Silent then turns on 10 minutes early to be safe, and may turn off late.",
             )
-            SetupItem(
-                title = "Pause app activity if unused",
-                text = "Turn this off. Otherwise, if you don't open Shabbat Silent for a few months, " +
-                    "Android pauses it and it stops switching.",
-                done = !mayBePaused,
-                doneLabel = "Turned off",
-                action = "Turn off",
-                onClick = { AppHealth.openUnusedAppSettings(context) },
-            )
-            SetupItem(
-                title = "Battery: Unrestricted",
-                text = "Some phones put apps to sleep to save battery, which stops their alarms. " +
-                    "Open App info, tap Battery (or App battery usage) and choose Unrestricted. " +
-                    "Shabbat Silent does almost nothing in the background, so this doesn't use " +
-                    "more battery.",
-                done = Problem.BatteryOptimised !in problems,
-                doneLabel = "Unrestricted",
-                action = "Open App info",
-                onClick = { AppHealth.appInfo(context) },
-            )
-            if (onSkip != null) TextButton(onClick = onSkip) { Text("Not now") }
-        }
-    }
-}
-
-@Composable
-private fun SetupItem(title: String, text: String, done: Boolean, doneLabel: String, action: String, onClick: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, fontWeight = FontWeight.SemiBold)
-        if (done) {
-            Text("✓ $doneLabel", color = MaterialTheme.colorScheme.primary)
-        } else {
-            Text(text, style = MaterialTheme.typography.bodySmall)
-            Button(onClick = onClick) { Text(action) }
+            Button(onClick = { AppHealth.openExactAlarms(context) }) { Text("Allow alarms & reminders") }
         }
     }
 }

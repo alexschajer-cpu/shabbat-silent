@@ -134,11 +134,6 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("travel_dismissed", false)
         set(value) = prefs.edit { putBoolean("travel_dismissed", value) }
 
-    /** The user chose "Not now" on the run-on-time setup step. */
-    var setupSkipped: Boolean
-        get() = prefs.getBoolean("setup_skipped", false)
-        set(value) = prefs.edit { putBoolean("setup_skipped", value) }
-
     /** When the next alarm is due, to tell later whether it went off. */
     var alarmDue: Instant?
         get() = instant("alarm_due")
