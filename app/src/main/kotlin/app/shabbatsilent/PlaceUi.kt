@@ -182,10 +182,10 @@ fun TravelCard(placeName: String, preferCity: Boolean, onUseLocation: () -> Unit
 fun TravelRemindersCard(onEnable: () -> Unit, onDismiss: () -> Unit) {
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Travel reminders", fontWeight = FontWeight.Bold)
+            Text("Notifications", fontWeight = FontWeight.Bold)
             Text(
-                "Get a notification when your phone changes time zone, so Shabbat times don't " +
-                    "stay set for where you were.",
+                "Get a notification if something would stop Shabbat Silent working, or when your " +
+                    "phone changes time zone and the times need updating.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

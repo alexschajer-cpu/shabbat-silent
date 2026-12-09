@@ -33,12 +33,18 @@ object Scheduler {
      * system events and the screen run on the main thread.
      */
     @Synchronized
-    fun run(context: Context): Plan {
+    fun run(context: Context, trigger: Trigger = Trigger.BACKGROUND): Plan {
         val app = context.applicationContext
         val prefs = AppPrefs(app)
         val mode = ShabbatMode(app)
         val alarms = app.getSystemService(AlarmManager::class.java)
         val exact = alarms.canScheduleExactAlarms()
+        val now = Instant.now()
+
+        // Did anything go wrong since the last run? A changed clock can make an alarm look
+        // missed when it's about to go off, so that check is skipped then.
+        AppHealth.noticeStall(app, now)
+        if (trigger != Trigger.CLOCK_CHANGED) AppHealth.noticeMissedAlarm(app, prefs.alarmDue, now, exact)
 
         val plan = plan(app)
         if (!plan.testing) prefs.testUntil = null
@@ -62,6 +68,8 @@ object Scheduler {
             ModeSync.apply(plan, mode, title(app, plan), prefs.automatic)
         }
         setAlarm(app, alarms, plan.wakeAt, exact)
+        prefs.alarmDue = plan.wakeAt
+        AppHealth.check(app, plan, post = trigger != Trigger.APP)
         Log.i(TAG, "active=${plan.active} wakeAt=${plan.wakeAt} exact=$exact")
         return plan
     }
@@ -106,6 +114,15 @@ object Scheduler {
             exact -> alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), intent)
             else -> alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), intent)
         }
+    }
+
+    /** What started a run. */
+    enum class Trigger {
+        /** The app's screen. Problems are shown there rather than notified. */
+        APP,
+        /** The user or network changed the clock. */
+        CLOCK_CHANGED,
+        BACKGROUND,
     }
 
     private const val TAG = "ShabbatScheduler"

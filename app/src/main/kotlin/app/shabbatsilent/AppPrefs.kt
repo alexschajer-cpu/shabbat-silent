@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import app.shabbatsilent.engine.Havdalah
 import app.shabbatsilent.engine.Place
+import app.shabbatsilent.engine.Problem
 import app.shabbatsilent.engine.QuietWindow
 import app.shabbatsilent.engine.Settings
 import app.shabbatsilent.engine.Spelling
@@ -132,4 +133,49 @@ class AppPrefs(context: Context) {
     var travelRemindersDismissed: Boolean
         get() = prefs.getBoolean("travel_dismissed", false)
         set(value) = prefs.edit { putBoolean("travel_dismissed", value) }
+
+    /** The user chose "Not now" on the run-on-time setup step. */
+    var setupSkipped: Boolean
+        get() = prefs.getBoolean("setup_skipped", false)
+        set(value) = prefs.edit { putBoolean("setup_skipped", value) }
+
+    /** When the next alarm is due, to tell later whether it went off. */
+    var alarmDue: Instant?
+        get() = instant("alarm_due")
+        set(value) = prefs.edit { putLong("alarm_due", value?.toEpochMilli() ?: 0L) }
+
+    /** When the daily check last ran (or when watching started). */
+    var lastDailyCheck: Instant?
+        get() = instant("daily_check")
+        set(value) = prefs.edit { putLong("daily_check", value?.toEpochMilli() ?: 0L) }
+
+    /** A late or missed alarm, kept until the user dismisses it. */
+    var alarmLate: Problem.AlarmLate?
+        get() = instant("late_due")?.let { Problem.AlarmLate(it, prefs.getLong("late_minutes", -1L).takeIf { m -> m >= 0 }) }
+        set(value) = prefs.edit {
+            putLong("late_due", value?.due?.toEpochMilli() ?: 0L)
+            putLong("late_minutes", value?.minutesLate ?: -1L)
+        }
+
+    /** A gap in the daily check, kept until the user dismisses it. */
+    var stalled: Problem.Stalled?
+        get() {
+            val since = instant("stall_since") ?: return null
+            return Problem.Stalled(since, instant("stall_noticed") ?: since)
+        }
+        set(value) = prefs.edit {
+            putLong("stall_since", value?.since?.toEpochMilli() ?: 0L)
+            putLong("stall_noticed", value?.noticed?.toEpochMilli() ?: 0L)
+        }
+
+    /** The last warning notification: which problems, and when. */
+    var warnedKey: String?
+        get() = prefs.getString("warned_key", null)
+        set(value) = prefs.edit { putString("warned_key", value) }
+    var warnedAt: Instant?
+        get() = instant("warned_at")
+        set(value) = prefs.edit { putLong("warned_at", value?.toEpochMilli() ?: 0L) }
+
+    private fun instant(key: String): Instant? =
+        prefs.getLong(key, 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
 }

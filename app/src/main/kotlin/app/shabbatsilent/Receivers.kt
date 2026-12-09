@@ -9,7 +9,11 @@ import android.content.Intent
 /** Fires at candle lighting, havdalah and the end of a test. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val prefs = AppPrefs(context)
+        val due = prefs.alarmDue
+        prefs.alarmDue = null // It went off: not missed.
         EventLog(context).add("Alarm went off")
+        AppHealth.alarmWentOff(context, due, java.time.Instant.now())
         Scheduler.run(context)
     }
 }
@@ -59,9 +63,8 @@ class SystemEventReceiver : BroadcastReceiver() {
                 }
                 if (status != NotificationManager.AUTOMATIC_RULE_STATUS_REMOVED) Scheduler.run(context)
             }
-            Intent.ACTION_TIME_CHANGED,
-            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED ->
-                Scheduler.run(context)
+            Intent.ACTION_TIME_CHANGED -> Scheduler.run(context, Scheduler.Trigger.CLOCK_CHANGED)
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> Scheduler.run(context)
         }
     }
 }
