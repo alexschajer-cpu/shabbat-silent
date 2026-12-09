@@ -5,9 +5,10 @@ before the Play Store release.
 
 ## Principles
 
-- **Never end Shabbat early.** A change made during a quiet window can only make it longer;
-  anything shorter applies from the next window. The one exception is early Shabbat (below):
-  the user's own switch is respected before candle lighting.
+- **Never end Shabbat early.** From candle lighting to havdalah, a change (settings,
+  location, time zone) can only make the quiet window longer; anything shorter applies from
+  the next window. Time added before candle lighting by early Shabbat isn't protected: the
+  user can cancel it by switching early Shabbat off (below).
 - **Show the rule behind the times**, e.g. "18 min before sunset · ends at 8.5°", so users
   can check against their community's published times.
 - **The app doesn't decide halacha.** Defaults are the common ones; wording points users to
