@@ -1,9 +1,7 @@
 package app.shabbatsilent
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -18,7 +17,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -94,10 +92,14 @@ private val CANDLE_CHOICES = listOf(15, 18, 20, 22, 24, 30, 40)
 private val MARGIN_CHOICES = listOf(0, 5, 10, 15)
 private val EARLY_CHOICES = listOf(LocalTime.of(19, 0), LocalTime.of(19, 15), LocalTime.of(19, 30), LocalTime.of(20, 0))
 
-/** Full-screen settings. Every change is saved straight away through [onChange]. */
+/**
+ * Full-screen settings, laid out like system Settings: one row per setting showing its
+ * current value; tapping opens a short list. Every change is saved straight away.
+ */
 @Composable
 fun CustomsScreen(settings: Settings, earlyTime: LocalTime, onChange: (Settings) -> Unit, onDismiss: () -> Unit) {
     val h24 = DateFormat.is24HourFormat(LocalContext.current)
+    var picking by remember { mutableStateOf<Picker?>(null) }
     var askMinutes by remember { mutableStateOf<MinutesQuestion?>(null) }
     var askTime by remember { mutableStateOf(false) }
 
@@ -108,105 +110,100 @@ fun CustomsScreen(settings: Settings, earlyTime: LocalTime, onChange: (Settings)
                     Text("Times and customs", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text("Done") }
                 }
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
                     Text(
                         "Follow your community's times. Changes made during Shabbat never end it early: " +
                             "anything shorter applies from next week.",
                         style = MaterialTheme.typography.bodySmall,
                     )
 
-                    // 1. Candle lighting
-                    Section("Candle lighting")
-                    Choice("Automatic: 18 minutes before sunset, 40 in Jerusalem", settings.candleLightingMinutes == null) {
-                        onChange(settings.copy(candleLightingMinutes = null))
-                    }
-                    CANDLE_CHOICES.forEach { m ->
-                        Choice("$m minutes before sunset", settings.candleLightingMinutes == m) {
-                            onChange(settings.copy(candleLightingMinutes = m))
-                        }
-                    }
+                    Section("Times")
                     val customCandles = settings.candleLightingMinutes?.takeIf { it !in CANDLE_CHOICES }
-                    Choice(customCandles?.let { "Other: $it minutes" } ?: "Other…", customCandles != null) {
-                        askMinutes = MinutesQuestion("Minutes before sunset", customCandles ?: 18, 0..120) {
-                            onChange(settings.copy(candleLightingMinutes = it))
+                    SettingRow("Candle lighting", candleLabel(settings.candleLightingMinutes)) {
+                        val values = listOf<Int?>(null) + CANDLE_CHOICES
+                        picking = Picker(
+                            "Candle lighting",
+                            values.map(::candleLabel) + (customCandles?.let { "Other: $it minutes" } ?: "Other…"),
+                            selected = if (customCandles != null) values.size else values.indexOf(settings.candleLightingMinutes),
+                        ) { i ->
+                            if (i < values.size) {
+                                onChange(settings.copy(candleLightingMinutes = values[i]))
+                            } else {
+                                askMinutes = MinutesQuestion("Minutes before sunset", customCandles ?: 18, 0..120) {
+                                    onChange(settings.copy(candleLightingMinutes = it))
+                                }
+                            }
                         }
-                    }
-
-                    // 2. End of Shabbat
-                    Section("End of Shabbat")
-                    Havdalah.CHOICES.forEach { h ->
-                        Choice(havdalahLabel(h), settings.havdalah == h) { onChange(settings.copy(havdalah = h)) }
                     }
                     val customEnd = (settings.havdalah as? Havdalah.Minutes)?.takeIf { it !in Havdalah.CHOICES }
-                    Choice(customEnd?.let { "Other: ${it.minutes} minutes after sunset" } ?: "Other…", customEnd != null) {
-                        askMinutes = MinutesQuestion("Minutes after sunset", customEnd?.minutes ?: 60, 20..180) {
-                            onChange(settings.copy(havdalah = Havdalah.Minutes(it)))
-                        }
-                    }
-
-                    // 3. Safety margin
-                    Section("Extra quiet time after Shabbat ends")
-                    MARGIN_CHOICES.forEach { m ->
-                        Choice(if (m == 0) "None" else "$m minutes", settings.extraMinutesAfter == m) {
-                            onChange(settings.copy(extraMinutesAfter = m))
+                    SettingRow("End of Shabbat", havdalahLabel(settings.havdalah)) {
+                        val values = Havdalah.CHOICES
+                        picking = Picker(
+                            "End of Shabbat",
+                            values.map(::havdalahLabel) + (customEnd?.let { "Other: ${it.minutes} minutes after sunset" } ?: "Other…"),
+                            selected = if (customEnd != null) values.size else values.indexOf(settings.havdalah),
+                        ) { i ->
+                            if (i < values.size) {
+                                onChange(settings.copy(havdalah = values[i]))
+                            } else {
+                                askMinutes = MinutesQuestion("Minutes after sunset", customEnd?.minutes ?: 60, 20..180) {
+                                    onChange(settings.copy(havdalah = Havdalah.Minutes(it)))
+                                }
+                            }
                         }
                     }
                     val customMargin = settings.extraMinutesAfter.takeIf { it !in MARGIN_CHOICES }
-                    Choice(customMargin?.let { "Other: $it minutes" } ?: "Other…", customMargin != null) {
-                        askMinutes = MinutesQuestion("Extra minutes", customMargin ?: 20, 0..120) {
-                            onChange(settings.copy(extraMinutesAfter = it))
+                    SettingRow("Extra quiet time after Shabbat ends", marginLabel(settings.extraMinutesAfter)) {
+                        picking = Picker(
+                            "Extra quiet time",
+                            MARGIN_CHOICES.map(::marginLabel) + (customMargin?.let { "Other: $it minutes" } ?: "Other…"),
+                            selected = if (customMargin != null) MARGIN_CHOICES.size else MARGIN_CHOICES.indexOf(settings.extraMinutesAfter),
+                        ) { i ->
+                            if (i < MARGIN_CHOICES.size) {
+                                onChange(settings.copy(extraMinutesAfter = MARGIN_CHOICES[i]))
+                            } else {
+                                askMinutes = MinutesQuestion("Extra minutes", customMargin ?: 20, 0..120) {
+                                    onChange(settings.copy(extraMinutesAfter = it))
+                                }
+                            }
                         }
                     }
 
-                    // 4. Early Shabbat
                     Section("Early Shabbat")
                     Toggle(
                         "Start Shabbat early on Friday",
-                        "If candle lighting is later than this time, silence starts at this time instead. " +
+                        "If candle lighting is later than your time, silence starts at your time. " +
                             "Fridays only, not before Yom Tov. Stays on until you switch it off.",
                         settings.earlyShabbat != null,
                     ) { on -> onChange(settings.copy(earlyShabbat = if (on) earlyTime else null)) }
-                    if (settings.earlyShabbat != null) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            EARLY_CHOICES.forEach { t ->
-                                FilterChip(
-                                    selected = settings.earlyShabbat == t,
-                                    onClick = { onChange(settings.copy(earlyShabbat = t)) },
-                                    label = { Text(timeText(t, h24)) },
-                                )
+                    settings.earlyShabbat?.let { early ->
+                        val other = early.takeIf { it !in EARLY_CHOICES }
+                        SettingRow("Start at", timeText(early, h24)) {
+                            picking = Picker(
+                                "Start Shabbat at",
+                                EARLY_CHOICES.map { timeText(it, h24) } + (other?.let { "Other: ${timeText(it, h24)}" } ?: "Other…"),
+                                selected = if (other != null) EARLY_CHOICES.size else EARLY_CHOICES.indexOf(early),
+                            ) { i ->
+                                if (i < EARLY_CHOICES.size) onChange(settings.copy(earlyShabbat = EARLY_CHOICES[i])) else askTime = true
                             }
-                            val other = settings.earlyShabbat.takeIf { it !in EARLY_CHOICES }
-                            FilterChip(
-                                selected = other != null,
-                                onClick = { askTime = true },
-                                label = { Text(other?.let { timeText(it, h24) } ?: "Other…") },
-                            )
                         }
                     }
 
-                    // 5. Yom Tov
                     Section("Yom Tov")
                     Toggle("Silence on Yom Tov", null, settings.includeYomTov) { onChange(settings.copy(includeYomTov = it)) }
-                    Choice("Days of Yom Tov: automatic (one in Israel, two elsewhere)", settings.yomTovDays == YomTovDays.AUTOMATIC) {
-                        onChange(settings.copy(yomTovDays = YomTovDays.AUTOMATIC))
-                    }
-                    Choice("Always one day", settings.yomTovDays == YomTovDays.ONE) {
-                        onChange(settings.copy(yomTovDays = YomTovDays.ONE))
-                    }
-                    Choice("Always two days (for example, visiting Israel)", settings.yomTovDays == YomTovDays.TWO) {
-                        onChange(settings.copy(yomTovDays = YomTovDays.TWO))
+                    SettingRow("Days of Yom Tov", yomTovLabel(settings.yomTovDays)) {
+                        val values = YomTovDays.entries
+                        picking = Picker("Days of Yom Tov", values.map(::yomTovLabel), values.indexOf(settings.yomTovDays)) { i ->
+                            onChange(settings.copy(yomTovDays = values[i]))
+                        }
                     }
 
-                    // 6. Names
                     Section("Names")
-                    Choice("Shabbat Mikeitz, Sukkot", settings.spelling == Spelling.MODERN) {
-                        onChange(settings.copy(spelling = Spelling.MODERN))
-                    }
-                    Choice("Shabbos Mikeitz, Succos", settings.spelling == Spelling.ASHKENAZI) {
-                        onChange(settings.copy(spelling = Spelling.ASHKENAZI))
+                    SettingRow("Spelling", spellingLabel(settings.spelling)) {
+                        val values = Spelling.entries
+                        picking = Picker("Spelling", values.map(::spellingLabel), values.indexOf(settings.spelling)) { i ->
+                            onChange(settings.copy(spelling = values[i]))
+                        }
                     }
                     Toggle("Show special Shabbatot", "For example (Chanukah), (Shekalim), (Hagadol).", settings.specialShabbatTags) {
                         onChange(settings.copy(specialShabbatTags = it))
@@ -217,9 +214,53 @@ fun CustomsScreen(settings: Settings, earlyTime: LocalTime, onChange: (Settings)
         }
     }
 
+    picking?.let { p -> PickerDialog(p, onDone = { picking = null }) }
     askMinutes?.let { q -> MinutesDialog(q, onDone = { askMinutes = null }) }
     if (askTime) {
         TimeDialog(settings.earlyShabbat ?: earlyTime, h24, onPick = { onChange(settings.copy(earlyShabbat = it)) }, onDone = { askTime = false })
+    }
+}
+
+private fun candleLabel(minutes: Int?) =
+    if (minutes == null) "Automatic: 18 minutes before sunset, 40 in Jerusalem" else "$minutes minutes before sunset"
+
+private fun marginLabel(minutes: Int) = if (minutes == 0) "None" else "$minutes minutes"
+
+private fun yomTovLabel(d: YomTovDays) = when (d) {
+    YomTovDays.AUTOMATIC -> "Automatic: one in Israel, two elsewhere"
+    YomTovDays.ONE -> "Always one day"
+    YomTovDays.TWO -> "Always two days (for example, visiting Israel)"
+}
+
+private fun spellingLabel(s: Spelling) = when (s) {
+    Spelling.MODERN -> "Shabbat Mikeitz, Sukkot"
+    Spelling.ASHKENAZI -> "Shabbos Mikeitz, Succos"
+}
+
+/** A list to choose one from; choosing closes it. */
+private class Picker(val title: String, val labels: List<String>, val selected: Int, val onPick: (Int) -> Unit)
+
+@Composable
+private fun PickerDialog(p: Picker, onDone: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(p.title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                p.labels.forEachIndexed { i, label ->
+                    Choice(label, i == p.selected) { onDone(); p.onPick(i) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SettingRow(title: String, value: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
+        Text(title)
+        Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
 }
 
