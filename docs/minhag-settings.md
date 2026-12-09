@@ -1,7 +1,7 @@
 # Minhag settings: spec
 
-Status: agreed, not yet built. Planned after the first real Shabbat test (11–12 Dec 2026),
-before the Play Store release.
+Status: built in 0.6.0 (engine tested; screen not yet tested on a phone). Due for the
+Play Store release.
 
 ## Principles
 

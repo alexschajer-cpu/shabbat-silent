@@ -2,10 +2,15 @@ package app.shabbatsilent
 
 import android.content.Context
 import androidx.core.content.edit
+import app.shabbatsilent.engine.Havdalah
 import app.shabbatsilent.engine.Place
 import app.shabbatsilent.engine.QuietWindow
+import app.shabbatsilent.engine.Settings
+import app.shabbatsilent.engine.Spelling
+import app.shabbatsilent.engine.YomTovDays
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 
 /** The app's own small settings and state. */
@@ -66,18 +71,62 @@ class AppPrefs(context: Context) {
             val days = (prefs.getString("lock_days", "") ?: "").split(',').filter { it.isNotBlank() }
                 .map { runCatching { LocalDate.parse(it) }.getOrNull() ?: return null }
             if (end <= start) return null
-            return QuietWindow(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end), days)
+            val candles = prefs.getLong("lock_candles", 0L).takeIf { it in start until end } ?: start
+            return QuietWindow(
+                Instant.ofEpochMilli(start), Instant.ofEpochMilli(end), days,
+                candleLighting = Instant.ofEpochMilli(candles),
+            )
         }
         set(value) = prefs.edit {
             putLong("lock_start", value?.start?.toEpochMilli() ?: 0L)
             putLong("lock_end", value?.end?.toEpochMilli() ?: 0L)
             putString("lock_days", value?.days?.joinToString(",") ?: "")
+            putLong("lock_candles", value?.candleLighting?.toEpochMilli() ?: 0L)
         }
 
     /** The place the locked window was calculated for, to explain why a new one isn't used yet. */
     var lockedPlaceName: String?
         get() = prefs.getString("lock_place", null)
         set(value) = prefs.edit { putString("lock_place", value) }
+
+    /** The minhag settings. */
+    var settings: Settings
+        get() = Settings(
+            candleLightingMinutes = prefs.getInt("cl_minutes", -1).takeIf { it >= 0 },
+            havdalah = when (prefs.getString("hav_type", null)) {
+                "deg" -> Havdalah.Degrees(Double.fromBits(prefs.getLong("hav_degrees", 0L)))
+                "min" -> Havdalah.Minutes(prefs.getInt("hav_minutes", 72))
+                else -> Havdalah.DEFAULT
+            },
+            extraMinutesAfter = prefs.getInt("extra_after", 0),
+            earlyShabbat = earlyShabbatTime.takeIf { prefs.getBoolean("early_on", false) },
+            includeYomTov = prefs.getBoolean("include_yt", true),
+            yomTovDays = enumOr(prefs.getString("yt_days", null), YomTovDays.AUTOMATIC),
+            spelling = enumOr(prefs.getString("spelling", null), Spelling.MODERN),
+            specialShabbatTags = prefs.getBoolean("tags", true),
+        )
+        set(value) = prefs.edit {
+            putInt("cl_minutes", value.candleLightingMinutes ?: -1)
+            when (val h = value.havdalah) {
+                is Havdalah.Degrees -> { putString("hav_type", "deg"); putLong("hav_degrees", h.degrees.toRawBits()) }
+                is Havdalah.Minutes -> { putString("hav_type", "min"); putInt("hav_minutes", h.minutes) }
+            }
+            putInt("extra_after", value.extraMinutesAfter)
+            putBoolean("early_on", value.earlyShabbat != null)
+            value.earlyShabbat?.let { putInt("early_time", it.toSecondOfDay()) }
+            putBoolean("include_yt", value.includeYomTov)
+            putString("yt_days", value.yomTovDays.name)
+            putString("spelling", value.spelling.name)
+            putBoolean("tags", value.specialShabbatTags)
+        }
+
+    /** The early Shabbat time, remembered while early Shabbat is switched off. */
+    val earlyShabbatTime: LocalTime
+        get() = runCatching { LocalTime.ofSecondOfDay(prefs.getInt("early_time", 19 * 3600).toLong()) }
+            .getOrDefault(LocalTime.of(19, 0))
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+        name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
     /** The user dismissed the "travel reminders" card. */
     var travelRemindersDismissed: Boolean

@@ -57,11 +57,13 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.shabbatsilent.engine.Plan
+import app.shabbatsilent.engine.Settings as MinhagSettings
 import app.shabbatsilent.engine.WindowResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -96,8 +98,12 @@ private data class UiState(
     /** "Allow Shabbat mode" is switched off in system settings. */
     val disabledInSettings: Boolean,
     val log: List<EventLog.Entry>,
-    /** The coming or current window's name, e.g. "Shabbat Miketz". */
+    /** The coming or current window's name, e.g. "Shabbat Mikeitz". */
     val title: String,
+    val settings: MinhagSettings,
+    val earlyTime: LocalTime,
+    /** The rule behind the times, e.g. "18 min before sunset · ends at 8.5°". */
+    val customs: String,
 ) {
     /** On, but not because of Shabbat Silent: someone turned it on in Quick Settings. */
     val manuallyOn: Boolean
@@ -121,6 +127,9 @@ private fun load(context: Context, apply: Boolean): UiState {
         modeOn = ShabbatMode(context).isActive,
         log = EventLog(context).entries(),
         title = Scheduler.title(context, plan),
+        settings = prefs.settings,
+        earlyTime = prefs.earlyShabbatTime,
+        customs = customsSummary(prefs.settings, place, DateFormat.is24HourFormat(context)),
         plan = plan,
         placeName = place?.name,
         placeSource = prefs.placeSource,
@@ -141,6 +150,7 @@ private fun MainScreen() {
     var locating by remember { mutableStateOf(false) }
     var locationError by remember { mutableStateOf<String?>(null) }
     var pickingCity by remember { mutableStateOf(false) }
+    var editingCustoms by remember { mutableStateOf(false) }
 
     fun reload() {
         ui = load(context, apply = true)
@@ -200,6 +210,14 @@ private fun MainScreen() {
         }
     }
 
+    if (editingCustoms) {
+        CustomsScreen(
+            settings = ui.settings,
+            earlyTime = ui.earlyTime,
+            onChange = { AppPrefs(context).settings = it; reload() },
+            onDismiss = { editingCustoms = false },
+        )
+    }
     if (pickingCity) {
         CityPicker(
             onPick = { city ->
@@ -248,6 +266,7 @@ private fun MainScreen() {
             onChooseCity = { pickingCity = true },
         )
         if (ui.placeName == null) return@Column
+        CustomsCard(ui.customs) { editingCustoms = true }
 
         if (ui.offerTravelReminders) {
             TravelRemindersCard(
@@ -365,9 +384,9 @@ private fun StatusCard(ui: UiState) {
                 )
                 window == null -> {}
                 ui.manuallyOff -> Text(
-                    "You turned Shabbat mode off. It stays off until havdalah: ${window.end.fmt(dayTime)}.",
+                    "You turned Shabbat mode off. It stays off until ${window.end.fmt(dayTime)}.",
                 )
-                plan.active -> Text("Shabbat mode is on until havdalah: ${window.end.fmt(dayTime)}")
+                plan.active -> Text("Shabbat mode is on until ${window.end.fmt(dayTime)}")
                 else -> {
                     if (ui.manuallyOn) {
                         Text(
@@ -375,8 +394,11 @@ private fun StatusCard(ui: UiState) {
                                 "tap it in Quick Settings.",
                         )
                     }
-                    Text("Candle lighting: ${window.start.fmt(dayTime)}")
-                    Text("Havdalah: ${window.end.fmt(dayTime)}")
+                    if (window.earlyStart) Text("Silent from: ${window.start.fmt(dayTime)} (early Shabbat)")
+                    Text("Candle lighting: ${window.candleLighting.fmt(dayTime)}")
+                    val margin = ui.settings.extraMinutesAfter.toLong()
+                    Text("Havdalah: ${window.end.minus(Duration.ofMinutes(margin)).fmt(dayTime)}")
+                    if (margin > 0) Text("Silent until: ${window.end.fmt(dayTime)}")
                 }
             }
             if (window?.havdalahFallback == true) {
