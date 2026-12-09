@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -51,7 +52,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.shabbatsilent.engine.Plan
 import app.shabbatsilent.engine.WindowResult
 import kotlinx.coroutines.delay
@@ -132,7 +136,8 @@ private fun load(context: Context, apply: Boolean): UiState {
 private fun MainScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var ui by remember { mutableStateOf(load(context, apply = true)) }
+    // Read only here; the resume effect below brings the system in line.
+    var ui by remember { mutableStateOf(load(context, apply = false)) }
     var locating by remember { mutableStateOf(false) }
     var locationError by remember { mutableStateOf<String?>(null) }
     var pickingCity by remember { mutableStateOf(false) }
@@ -183,11 +188,15 @@ private fun MainScreen() {
         ) locate()
         onPauseOrDispose { }
     }
-    // Keep the screen current while it's open, including changes made from Quick Settings.
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(2_000)
-            ui = load(context, apply = false)
+    // Keep the screen current while it's visible, including changes made from Quick Settings.
+    // Stops when the app is in the background.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(2_000)
+                ui = load(context, apply = false)
+            }
         }
     }
 
@@ -268,6 +277,7 @@ private fun MainScreen() {
 @Composable
 private fun RecentActivity(entries: List<EventLog.Entry>) {
     if (entries.isEmpty()) return
+    val logTime = formats().logTime
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         TextButton(onClick = { open = !open }) {
@@ -300,13 +310,25 @@ private fun VersionFooter() {
     )
 }
 
-private val dayTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm")
-private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
-private val logTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE HH:mm:ss")
+/** Formats that follow the phone's 12/24-hour setting. */
+private class Formats(h24: Boolean) {
+    val dayTime: DateTimeFormatter = DateTimeFormatter.ofPattern(if (h24) "EEE d MMM, HH:mm" else "EEE d MMM, h:mm a")
+    val clock: DateTimeFormatter = DateTimeFormatter.ofPattern(if (h24) "HH:mm:ss" else "h:mm:ss a")
+    val logTime: DateTimeFormatter = DateTimeFormatter.ofPattern(if (h24) "EEE HH:mm:ss" else "EEE h:mm:ss a")
+}
+
+@Composable
+private fun formats(): Formats {
+    val context = LocalContext.current
+    return Formats(DateFormat.is24HourFormat(context))
+}
 private fun Instant.fmt(f: DateTimeFormatter) = f.withZone(ZoneId.systemDefault()).format(this)
 
 @Composable
 private fun StatusCard(ui: UiState) {
+    val f = formats()
+    val dayTime = f.dayTime
+    val clock = f.clock
     val plan = ui.plan
     val window = plan.window
     val unavailable = plan.unavailable
@@ -408,7 +430,11 @@ private fun AccessCard() {
                     "on the next screen.",
             )
             Button(onClick = {
-                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                context.openFirst(
+                    Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+                    context.appDetailsIntent(),
+                    Intent(Settings.ACTION_SETTINGS),
+                )
             }) { Text("Allow $permission") }
         }
     }
@@ -425,8 +451,9 @@ private fun ExactAlarmCard() {
                     "Shabbat Silent then turns on 10 minutes early to be safe, and may turn off late.",
             )
             Button(onClick = {
-                context.startActivity(
+                context.openFirst(
                     Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri()),
+                    context.appDetailsIntent(),
                 )
             }) { Text("Allow alarms & reminders") }
         }

@@ -4,9 +4,8 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.text.format.DateFormat
 import android.util.Log
+import app.shabbatsilent.engine.ModeSync
 import app.shabbatsilent.engine.Plan
 import app.shabbatsilent.engine.SchedulePlanner
 import app.shabbatsilent.engine.Settings
@@ -16,8 +15,6 @@ import app.shabbatsilent.engine.WindowResult
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * Brings the system in line with the plan: switches the mode and sets the next alarm.
@@ -33,10 +30,11 @@ object Scheduler {
     private val INEXACT_EARLY_START: Duration = Duration.ofMinutes(10)
 
     /**
-     * @param force re-send the "on" state even if it was sent before. Used after a reboot or
-     *   app update, when the system may have forgotten it.
+     * Only one run at a time: the daily check runs on a background thread while alarms,
+     * system events and the screen run on the main thread.
      */
-    fun run(context: Context, force: Boolean = false): Plan {
+    @Synchronized
+    fun run(context: Context): Plan {
         val app = context.applicationContext
         val prefs = AppPrefs(app)
         val mode = ShabbatMode(app)
@@ -59,42 +57,12 @@ object Scheduler {
         }
 
         if (mode.hasAccess) {
-            mode.ensureRule() // Recreates the mode if the user deleted it.
-            val changed = plan.active != mode.lastSetActive
-            // When the app is about to switch the mode, describe the state it's switching to.
-            val on = if (changed) plan.active else mode.isActive
-            // The description goes first: updating it makes Android forget the mode's on/off
-            // state, so the state is sent again afterwards. Manual switches by the user are kept
-            // by Android as an override, so re-sending doesn't undo them.
-            val described = mode.setLabels(title(app, plan), describe(app, plan, on))
-            if (changed || described || (force && plan.active)) mode.setActive(plan.active)
+            mode.ensureRule() // Recreates the mode if it's missing.
+            ModeSync.apply(plan, mode, title(app, plan), prefs.automatic)
         }
         setAlarm(app, alarms, plan.wakeAt, exact)
-        Log.i(TAG, "active=${plan.active} wakeAt=${plan.wakeAt} exact=$exact force=$force")
+        Log.i(TAG, "active=${plan.active} wakeAt=${plan.wakeAt} exact=$exact")
         return plan
-    }
-
-    /** The line shown under the mode's name, e.g. "Fri 15:33 – Sat 16:50". */
-    private fun describe(context: Context, plan: Plan, isOn: Boolean): String {
-        val window = plan.window
-        // Android 15+ can tell us whether the mode is actually on, so a manual switch in
-        // Quick Settings can be described as such instead of showing Shabbat times.
-        val canReadState = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
-        val on = canReadState && isOn
-        val time = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
-        val dayTime = DateTimeFormatter.ofPattern("EEE $time").withZone(ZoneId.systemDefault())
-        val clock = DateTimeFormatter.ofPattern(time).withZone(ZoneId.systemDefault())
-        return when {
-            plan.testing && plan.wakeAt != null && canReadState && !on ->
-                "Test until ${clock.format(plan.wakeAt)}, turned off"
-            plan.testing && plan.wakeAt != null -> "Test until ${clock.format(plan.wakeAt)}"
-            canReadState && on && !plan.active -> context.getString(R.string.mode_manual_on_description)
-            canReadState && !on && plan.active -> context.getString(R.string.mode_manual_off_description)
-            !AppPrefs(context).automatic -> context.getString(R.string.mode_paused_description)
-            window == null -> context.getString(R.string.mode_trigger_description)
-            plan.active -> "Until ${dayTime.format(window.end)}"
-            else -> "${dayTime.format(window.start)} – ${dayTime.format(window.end)}"
-        }
     }
 
     /** What the coming (or current) window is, e.g. "Shabbat Miketz". */
