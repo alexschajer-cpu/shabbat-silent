@@ -61,11 +61,11 @@ object Geo {
             ?.takeIf { distanceKm(latitude, longitude, it.latitude, it.longitude) <= maxKm }
 
     /**
-     * A place for a location fix: named after the nearest city ("Near Manchester"), or by
+     * A place for a location fix: named after the nearest city ("near Manchester"), or by
      * its coordinates when nowhere near one.
      */
     fun placeFor(latitude: Double, longitude: Double, zoneId: ZoneId): Place {
-        val name = nearestCity(latitude, longitude)?.let { "Near ${it.name}" } ?: coordinates(latitude, longitude)
+        val name = nearestCity(latitude, longitude)?.let { "near ${it.name}" } ?: coordinates(latitude, longitude)
         return Place(name, latitude, longitude, zoneId, isInIsrael(latitude, longitude))
     }
 

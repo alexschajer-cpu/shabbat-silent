@@ -411,7 +411,7 @@ private fun StatusCard(ui: UiState) {
             if (ui.lockedPlaceName != null) {
                 Text(
                     "These are the times for ${ui.lockedPlaceName}, where this Shabbat started. " +
-                        "${ui.placeName} applies from after havdalah.",
+                        "The times for ${ui.placeName} apply from after havdalah.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

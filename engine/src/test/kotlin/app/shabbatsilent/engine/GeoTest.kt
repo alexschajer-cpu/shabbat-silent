@@ -42,10 +42,10 @@ class GeoTest {
 
     @Test fun `places are named after the nearest city`() {
         val p = Geo.placeFor(51.56, -0.20, ZoneId.of("Europe/London"))
-        assertEquals("Near Golders Green", p.name)
+        assertEquals("near Golders Green", p.name)
         assertFalse(p.inIsrael)
         val jlm = Geo.placeFor(31.78, 35.22, ZoneId.of("Asia/Jerusalem"))
-        assertEquals("Near Jerusalem", jlm.name)
+        assertEquals("near Jerusalem", jlm.name)
         assertTrue(jlm.inIsrael)
     }
 
