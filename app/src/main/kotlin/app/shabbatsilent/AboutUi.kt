@@ -29,6 +29,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 
 const val SOURCE_URL = "https://github.com/alexschajer-cpu/shabbat-silent"
+const val CONTACT_EMAIL = "alex@jigsawglobal.tech"
 const val PRIVACY_URL = "$SOURCE_URL/blob/main/docs/privacy.md"
 
 private class Library(val name: String, val by: String, val licence: String, val file: String, val url: String)
@@ -91,6 +92,13 @@ fun AboutScreen(version: String?, onDismiss: () -> Unit) {
                                 "your community's calendar, and ask your rabbi if in doubt.",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Contact", fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = {
+                            context.openFirst(Intent(Intent.ACTION_SENDTO, "mailto:$CONTACT_EMAIL".toUri()))
+                        }) { Text(CONTACT_EMAIL) }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

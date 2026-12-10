@@ -66,7 +66,7 @@ No / none / not a health app.
 ## Store settings
 
 - App category: **Lifestyle**.
-- Contact email: required and public.
+- Contact email: alex@jigsawglobal.tech
 
 ## Testing track (new personal developer accounts)
 

@@ -58,7 +58,7 @@ Religion and spirituality, Productivity tools, Do not disturb
 
 ## Contact details
 
-- Email: required, shown publicly. Use one you're happy to publish.
+- Email: alex@jigsawglobal.tech (shown publicly)
 - Website: optional, https://github.com/alexschajer-cpu/shabbat-silent
 - Privacy policy: https://github.com/alexschajer-cpu/shabbat-silent/blob/main/docs/privacy.md
 

@@ -45,4 +45,4 @@ https://github.com/alexschajer-cpu/shabbat-silent, so anyone can check what it d
 
 ## Contact
 
-[CONTACT EMAIL: the same address as the Play Store listing]
+Questions about privacy or the app: alex@jigsawglobal.tech
