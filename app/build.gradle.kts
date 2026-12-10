@@ -16,8 +16,8 @@ android {
         // Android 12: needed for the exact-alarm permission check (canScheduleExactAlarms).
         minSdk = 31
         targetSdk = 37
-        versionCode = 23
-        versionName = "0.8.1"
+        versionCode = 24
+        versionName = "0.9.0"
     }
 
     // Release signing with the upload key. The key and its passwords are never in the repo:
