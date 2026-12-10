@@ -20,6 +20,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,52 +59,50 @@ fun PlaceCard(
 ) {
     val needed = placeName == null
     var changing by remember { mutableStateOf(false) }
-    val colors = if (needed) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-    else CardDefaults.cardColors()
-    Card(colors = colors, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val showChange = !needed && !changing && error == null && !locating
+    AppCard(tone = if (needed) Tone.Accent else Tone.Normal) {
+        IconRow(R.drawable.ic_pin, trailing = if (showChange) {
+            {
+                Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(36.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                TextButton(onClick = { changing = true }) { Text("Change", fontWeight = FontWeight.SemiBold) }
+            }
+        } else null) {
             if (needed) {
-                Text("Where are you?", fontWeight = FontWeight.Bold)
-                Text("Shabbat times depend on where you are.")
+                Text("Where are you?", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text("Shabbat times depend on where you are.", style = MaterialTheme.typography.bodyMedium)
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Times for $placeName", fontWeight = FontWeight.Bold)
-                        Text(
-                            when (source) {
-                                AppPrefs.PlaceSource.CURRENT_LOCATION ->
-                                    "Your location, updated ${updated?.let(::ago) ?: "recently"}"
-                                AppPrefs.PlaceSource.CITY, null -> "Chosen city"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    if (!changing && error == null && !locating) {
-                        TextButton(onClick = { changing = true }) { Text("Change") }
-                    }
-                }
+                Text("Times for $placeName", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    when (source) {
+                        AppPrefs.PlaceSource.CURRENT_LOCATION -> "Your location, updated ${updated?.let(::ago) ?: "recently"}"
+                        AppPrefs.PlaceSource.CITY, null -> "Chosen city"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+        }
 
-            when {
-                locating -> Text("Finding your location…")
-                error != null -> Text(error, color = MaterialTheme.colorScheme.error)
+        when {
+            locating -> Text("Finding your location…", Modifier.padding(start = 42.dp))
+            error != null -> Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 42.dp))
+        }
+
+        when {
+            // Location refused or failed: the city list becomes the way forward.
+            error != null -> Row(
+                Modifier.padding(start = 42.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(onClick = { changing = false; onChooseCity() }) { Text("Choose city") }
+                TextButton(onClick = onUseLocation, enabled = !locating) { Text("Try location again") }
             }
-
-            when {
-                // Location refused or failed: the city list becomes the way forward.
-                error != null -> Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(onClick = { changing = false; onChooseCity() }) { Text("Choose city") }
-                    TextButton(onClick = onUseLocation, enabled = !locating) { Text("Try location again") }
+            needed || changing -> Column(Modifier.padding(start = 42.dp)) {
+                Button(onClick = { changing = false; onUseLocation() }, enabled = !locating) {
+                    Text("Use my location")
                 }
-                needed || changing -> Column {
-                    Button(onClick = { changing = false; onUseLocation() }, enabled = !locating) {
-                        Text("Use my location")
-                    }
-                    TextButton(onClick = { changing = false; onChooseCity() }) { Text("or choose a city") }
-                }
+                TextButton(onClick = { changing = false; onChooseCity() }) { Text("or choose a city") }
             }
         }
     }
@@ -117,37 +122,36 @@ private fun ago(t: Instant): String {
 @Composable
 fun CityPicker(onPick: (City) -> Unit, onDismiss: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Choose a city", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("City or country") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+    PageFrame("Choose a city", onDismiss, action = "Cancel") {
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("City or country") },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            )
+            val results = remember(query) { Cities.search(query) }
+            if (results.isEmpty()) {
+                Text(
+                    "No match. If your city isn't listed, pick the nearest one, or use your location.",
+                    Modifier.padding(vertical = 16.dp),
                 )
-                val results = remember(query) { Cities.search(query) }
-                if (results.isEmpty()) {
-                    Text(
-                        "No match. If your city isn't listed, pick the nearest one, or use your location.",
-                        Modifier.padding(vertical = 16.dp),
-                    )
-                }
-                LazyColumn(Modifier.weight(1f)) {
-                    items(results, key = { it.name }) { city ->
-                        Column(
-                            Modifier.fillMaxWidth().clickable { onPick(city) }.padding(vertical = 12.dp),
-                        ) {
-                            Text(city.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(city.country, style = MaterialTheme.typography.bodySmall)
-                        }
-                        HorizontalDivider()
+            }
+            LazyColumn(Modifier.weight(1f)) {
+                items(results, key = { it.name }) { city ->
+                    Column(
+                        Modifier.fillMaxWidth().clickable { onPick(city) }.padding(horizontal = 6.dp, vertical = 12.dp),
+                    ) {
+                        Text(city.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            city.country, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
         }
@@ -160,38 +164,39 @@ fun CityPicker(onPick: (City) -> Unit, onDismiss: () -> Unit) {
  */
 @Composable
 fun TravelCard(placeName: String, preferCity: Boolean, onUseLocation: () -> Unit, onChooseCity: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Have you travelled?", fontWeight = FontWeight.Bold)
-            Text("Your phone is in a different time zone, but Shabbat times are still for $placeName.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (preferCity) {
-                    Button(onClick = onChooseCity) { Text("Choose city") }
-                    TextButton(onClick = onUseLocation) { Text("Use my location") }
-                } else {
-                    Button(onClick = onUseLocation) { Text("Use my location") }
-                    TextButton(onClick = onChooseCity) { Text("Choose city") }
-                }
+    AppCard(tone = Tone.Warning) {
+        IconRow(R.drawable.ic_pin, tint = MaterialTheme.colorScheme.error) {
+            Text("Have you travelled?", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+        }
+        Text("Your phone is in a different time zone, but Shabbat times are still for $placeName.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (preferCity) {
+                Button(onClick = onChooseCity) { Text("Choose city") }
+                TextButton(onClick = onUseLocation) { Text("Use my location") }
+            } else {
+                Button(onClick = onUseLocation) { Text("Use my location") }
+                TextButton(onClick = onChooseCity) { Text("Choose city") }
             }
         }
     }
 }
 
-/** Offers the notification permission that the travel reminder needs. */
+/** Offers the notification permission that warnings and travel reminders need. */
 @Composable
 fun TravelRemindersCard(onEnable: () -> Unit, onDismiss: () -> Unit) {
-    Card {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Notifications", fontWeight = FontWeight.Bold)
+    AppCard {
+        IconRow(R.drawable.ic_bell) {
+            Text("Notifications", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             Text(
-                "Get a notification if something would stop Shabbat Silent working, or when your " +
-                    "phone changes time zone and the times need updating.",
-                style = MaterialTheme.typography.bodySmall,
+                "Get a notification if something would stop Shabbat Silent working, or when your phone " +
+                    "changes time zone and the times need updating.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onEnable) { Text("Turn on") }
-                TextButton(onClick = onDismiss) { Text("Not now") }
-            }
+        }
+        Row(Modifier.padding(start = 42.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onEnable) { Text("Turn on") }
+            TextButton(onClick = onDismiss) { Text("Not now") }
         }
     }
 }

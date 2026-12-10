@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,17 +77,8 @@ private fun timeText(t: LocalTime, h24: Boolean): String =
     t.format(DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a"))
 
 @Composable
-fun CustomsCard(summary: String, onOpen: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Times and customs", fontWeight = FontWeight.Bold)
-                Text(summary, style = MaterialTheme.typography.bodySmall)
-            }
-            TextButton(onClick = onOpen) { Text("Change") }
-        }
-    }
-}
+fun CustomsCard(summary: String, onOpen: () -> Unit) =
+    SummaryCard(R.drawable.ic_tune, "Times and customs", summary, "Change", onOpen)
 
 private val CANDLE_CHOICES = listOf(15, 18, 20, 22, 24, 30, 40)
 private val MARGIN_CHOICES = listOf(0, 5, 10, 15)
@@ -103,22 +95,21 @@ fun CustomsScreen(settings: Settings, earlyTime: LocalTime, onChange: (Settings)
     var askMinutes by remember { mutableStateOf<MinutesQuestion?>(null) }
     var askTime by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().fillMaxSize()) {
-                Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Times and customs", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text("Done") }
-                }
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    Text(
-                        "Follow your community's times. Changes made during Shabbat never end it early: " +
-                            "anything shorter applies from next week.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+    Page("Times and customs", onDismiss) {
+        Text(
+            "Follow your community's times. Changes made during Shabbat never end it early: " +
+                "anything shorter applies from next week.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
-                    Section("Times")
-                    val customCandles = settings.candleLightingMinutes?.takeIf { it !in CANDLE_CHOICES }
+        SectionLabel("Times")
+        val customCandles = settings.candleLightingMinutes?.takeIf { it !in CANDLE_CHOICES }
+        val customEnd = (settings.havdalah as? Havdalah.Minutes)?.takeIf { it !in Havdalah.CHOICES }
+        val customMargin = settings.extraMinutesAfter.takeIf { it !in MARGIN_CHOICES }
+        RowGroup(
+            listOf(
+                {
                     SettingRow("Candle lighting", candleLabel(settings.candleLightingMinutes)) {
                         val values = listOf<Int?>(null) + CANDLE_CHOICES
                         picking = Picker(
@@ -135,7 +126,8 @@ fun CustomsScreen(settings: Settings, earlyTime: LocalTime, onChange: (Settings)
                             }
                         }
                     }
-                    val customEnd = (settings.havdalah as? Havdalah.Minutes)?.takeIf { it !in Havdalah.CHOICES }
+                },
+                {
                     SettingRow("End of Shabbat", havdalahLabel(settings.havdalah)) {
                         val values = Havdalah.CHOICES
                         picking = Picker(
@@ -152,7 +144,8 @@ fun CustomsScreen(settings: Settings, earlyTime: LocalTime, onChange: (Settings)
                             }
                         }
                     }
-                    val customMargin = settings.extraMinutesAfter.takeIf { it !in MARGIN_CHOICES }
+                },
+                {
                     SettingRow("Extra quiet time after Shabbat ends", marginLabel(settings.extraMinutesAfter)) {
                         picking = Picker(
                             "Extra quiet time",
@@ -168,15 +161,23 @@ fun CustomsScreen(settings: Settings, earlyTime: LocalTime, onChange: (Settings)
                             }
                         }
                     }
+                },
+            ),
+        )
 
-                    Section("Early Shabbat")
+        SectionLabel("Early Shabbat")
+        RowGroup(
+            buildList {
+                add {
                     Toggle(
                         "Start Shabbat early on Friday",
                         "If candle lighting is later than your time, silence starts at your time. " +
                             "Fridays only, not before Yom Tov. Stays on until you switch it off.",
                         settings.earlyShabbat != null,
                     ) { on -> onChange(settings.copy(earlyShabbat = if (on) earlyTime else null)) }
-                    settings.earlyShabbat?.let { early ->
+                }
+                settings.earlyShabbat?.let { early ->
+                    add {
                         val other = early.takeIf { it !in EARLY_CHOICES }
                         SettingRow("Start at", timeText(early, h24)) {
                             picking = Picker(
@@ -188,30 +189,43 @@ fun CustomsScreen(settings: Settings, earlyTime: LocalTime, onChange: (Settings)
                             }
                         }
                     }
+                }
+            },
+        )
 
-                    Section("Yom Tov")
-                    Toggle("Silence on Yom Tov", null, settings.includeYomTov) { onChange(settings.copy(includeYomTov = it)) }
+        SectionLabel("Yom Tov")
+        RowGroup(
+            listOf(
+                { Toggle("Silence on Yom Tov", null, settings.includeYomTov) { onChange(settings.copy(includeYomTov = it)) } },
+                {
                     SettingRow("Days of Yom Tov", yomTovLabel(settings.yomTovDays)) {
                         val values = YomTovDays.entries
                         picking = Picker("Days of Yom Tov", values.map(::yomTovLabel), values.indexOf(settings.yomTovDays)) { i ->
                             onChange(settings.copy(yomTovDays = values[i]))
                         }
                     }
+                },
+            ),
+        )
 
-                    Section("Names")
+        SectionLabel("Names")
+        RowGroup(
+            listOf(
+                {
                     SettingRow("Spelling", spellingLabel(settings.spelling)) {
                         val values = Spelling.entries
                         picking = Picker("Spelling", values.map(::spellingLabel), values.indexOf(settings.spelling)) { i ->
                             onChange(settings.copy(spelling = values[i]))
                         }
                     }
+                },
+                {
                     Toggle("Show special Shabbatot", "For example (Chanukah), (Shekalim), (Hagadol).", settings.specialShabbatTags) {
                         onChange(settings.copy(specialShabbatTags = it))
                     }
-                    Spacer(Modifier.size(24.dp))
-                }
-            }
-        }
+                },
+            ),
+        )
     }
 
     picking?.let { p -> PickerDialog(p, onDone = { picking = null }) }
@@ -258,9 +272,12 @@ private fun PickerDialog(p: Picker, onDone: () -> Unit) {
 
 @Composable
 private fun SettingRow(title: String, value: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
-        Text(title)
-        Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -271,12 +288,6 @@ private fun havdalahLabel(h: Havdalah): String = when (h) {
     Havdalah.Minutes(72) -> "72 minutes after sunset (Rabbeinu Tam)"
     is Havdalah.Minutes -> "${h.minutes} minutes after sunset"
     is Havdalah.Degrees -> "Sun ${degreesText(h.degrees)} below the horizon"
-}
-
-@Composable
-private fun Section(title: String) {
-    HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 4.dp))
-    Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
 }
 
 @Composable
@@ -293,12 +304,15 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun Toggle(label: String, description: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(label)
-            if (description != null) Text(description, style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            if (description != null) {
+                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Spacer(Modifier.size(12.dp))
         Switch(checked = checked, onCheckedChange = null)
