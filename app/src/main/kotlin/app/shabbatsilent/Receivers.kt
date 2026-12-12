@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 
 /** Fires at candle lighting, havdalah and the end of a test. */
 class AlarmReceiver : BroadcastReceiver() {
@@ -25,7 +26,13 @@ class SystemEventReceiver : BroadcastReceiver() {
             // Alarms are wiped on reboot, and the system may have forgotten the mode state.
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 EventLog(context).add(
-                    if (intent.action == Intent.ACTION_BOOT_COMPLETED) "Phone restarted" else "App updated",
+                    when {
+                        intent.action != Intent.ACTION_BOOT_COMPLETED -> "App updated"
+                        // Android 15+ also sends this when an app that was force stopped is
+                        // opened again; then the phone has been running for a while.
+                        SystemClock.elapsedRealtime() > 15 * 60_000L -> "App restarted after being stopped"
+                        else -> "Phone restarted"
+                    },
                 )
                 Scheduler.run(context)
             }
