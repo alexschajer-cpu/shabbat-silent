@@ -102,16 +102,24 @@ class WindowLockTest {
     private val london = Place("London", 51.5074, -0.1278, ZoneId.of("Europe/London"), inIsrael = false)
     private val newYork = Place("New York", 40.7128, -74.0060, ZoneId.of("America/New_York"), inIsrael = false)
 
-    @Test fun `moving mid-Shabbat keeps the window that already started`() {
+    @Test fun `moving mid-Shabbat to where it ends later extends the window`() {
         val londonWindow = (ShabbatWindows.next(Instant.parse("2026-12-08T12:00:00Z"), london, Settings()) as WindowResult.Found).window
-        // Saturday morning, after flying to New York, where Shabbat ends hours later than
-        // London's havdalah... but also, from New York's point of view, a different window.
+        // Saturday morning, after flying to New York, where Shabbat ends hours later.
         val now = Instant.parse("2026-12-12T15:00:00Z")
-        val nyResult = ShabbatWindows.next(now, newYork, Settings())
+        val nyResult = ShabbatWindows.next(now, newYork, Settings()) as WindowResult.Found
         val p = SchedulePlanner.plan(now, nyResult, enabled = true, locked = londonWindow)
         assertTrue(p.active)
-        assertEquals(londonWindow.end, p.wakeAt)
-        assertEquals(londonWindow, p.window)
+        assertEquals(nyResult.window.end, p.wakeAt)
+        assertEquals(londonWindow.start, p.window?.start)
+    }
+
+    @Test fun `moving mid-Shabbat to where it ends earlier keeps the window`() {
+        val nyWindow = (ShabbatWindows.next(Instant.parse("2026-12-08T12:00:00Z"), newYork, Settings()) as WindowResult.Found).window
+        // Saturday, after flying to London, where Shabbat ended hours before New York's.
+        val now = Instant.parse("2026-12-12T18:00:00Z")
+        val p = SchedulePlanner.plan(now, ShabbatWindows.next(now, london, Settings()), enabled = true, locked = nyWindow)
+        assertTrue(p.active)
+        assertEquals(nyWindow.end, p.wakeAt)
     }
 
     @Test fun `after the locked window ends the new place takes over`() {

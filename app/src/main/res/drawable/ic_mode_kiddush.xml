@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Alternative mode icon (not used yet). -->
+<!-- Alternative mode icon; also used for havdalah in the app. -->
 <!-- Kiddush cup. Monochrome: the system tints it in the status bar and Quick Settings. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"

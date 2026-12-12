@@ -99,8 +99,8 @@ class ShabbatWindowsTest {
 
     @Test fun `fixed-minute havdalah opinions are measured from sunset`() {
         val now = at(london, "2026-12-08T18:00")
-        val m42 = window(london, now, Settings(havdalah = HavdalahOpinion.MINUTES_42)).end
-        val m72 = window(london, now, Settings(havdalah = HavdalahOpinion.MINUTES_72)).end
+        val m42 = window(london, now, Settings(havdalah = Havdalah.Minutes(42))).end
+        val m72 = window(london, now, Settings(havdalah = Havdalah.Minutes(72))).end
         assertNear(m42.plus(Duration.ofMinutes(30)), m72)
     }
 
@@ -115,7 +115,7 @@ class ShabbatWindowsTest {
         val now = at(reykjavik, "2027-06-14T12:00")
         val fallback = window(reykjavik, now)
         assertTrue(fallback.havdalahFallback, "Should be marked as a fallback")
-        val explicit72 = window(reykjavik, now, Settings(havdalah = HavdalahOpinion.MINUTES_72))
+        val explicit72 = window(reykjavik, now, Settings(havdalah = Havdalah.Minutes(72)))
         assertEquals(explicit72.end, fallback.end)
         assertEquals(false, explicit72.havdalahFallback)
     }
@@ -130,7 +130,7 @@ class ShabbatWindowsTest {
     }
 
     @Test fun `havdalah after midnight is still found from the next civil day`() {
-        val settings = Settings(havdalah = HavdalahOpinion.MINUTES_72)
+        val settings = Settings(havdalah = Havdalah.Minutes(72))
         val w = window(reykjavik, at(reykjavik, "2027-06-14T12:00"), settings)
         assertTrue(w.end.atZone(reykjavik.zoneId).toLocalDate().isAfter(w.days.last()), "End should be after midnight")
         val justAfterMidnight = w.end.minus(Duration.ofMinutes(10))
