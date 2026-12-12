@@ -1,7 +1,7 @@
 # Play Console: answers to fill in
 
 Everything Google asks under **Policy and programs > App content** and **Store settings**,
-with the answer for Shabbat Silent and why. Checked against the app as of 0.7.x.
+with the answer for Shabbat Silent and why. Checked against the app as of 1.0.0.
 
 ## Privacy policy
 

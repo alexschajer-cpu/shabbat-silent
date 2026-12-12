@@ -1,7 +1,6 @@
 # Minhag settings: spec
 
-Status: built in 0.6.0 (engine tested; screen not yet tested on a phone). Due for the
-Play Store release.
+Status: shipped in 1.0.0. Tested on a phone, including Shabbat Mikeitz 5787.
 
 ## Principles
 

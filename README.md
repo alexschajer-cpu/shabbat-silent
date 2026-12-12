@@ -12,8 +12,11 @@ to havdalah, calculated for the device's location. Yom Tov included.
   Quick Settings while it's on. Switches automatically at candle lighting and havdalah
   (exact alarms, re-planned after reboots and time changes, plus a daily self-check).
   Times are for the user's approximate location (checked when the app is opened, no
-  background location) or a city chosen from a built-in list. Minhag settings are still
-  to come.
+  background location) or a city chosen from a built-in list. Minhag settings (candle
+  lighting minutes, havdalah opinion, early Shabbat, Yom Tov days, spelling) are in
+  `docs/minhag-settings.md`.
+- Reliability: the app notices missed or late alarms, a stalled daily check, battery
+  restrictions and a deleted mode, and says so on screen and by notification.
 
 ## How scheduling works
 
@@ -63,6 +66,12 @@ Needs JDK 17+ and the Android SDK (platform 37.1). With `ANDROID_HOME` set, or
 ./gradlew :app:assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:installDebug     # install on a connected phone
 ```
+
+## Screenshots without a phone
+
+`app/src/test/.../ScreenshotTest.kt` renders the screens with Robolectric and Roborazzi:
+`./gradlew :app:testDebugUnitTest -Droborazzi.test.record=true`, then look in
+`app/build/screenshots/`.
 
 ## Releasing
 
