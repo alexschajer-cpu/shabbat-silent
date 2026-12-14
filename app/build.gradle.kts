@@ -56,7 +56,13 @@ android {
     buildFeatures { compose = true }
 
     // Screenshot tests (Robolectric + Roborazzi) render the screens on the build machine.
-    testOptions { unitTests { isIncludeAndroidResources = true } }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            // Pass -Droborazzi.test.record=true through to the tests to save screenshots.
+            all { it.systemProperty("roborazzi.test.record", System.getProperty("roborazzi.test.record") ?: "false") }
+        }
+    }
 }
 
 dependencies {

@@ -36,11 +36,15 @@ import java.util.TimeZone
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w411dp-h1400dp-xhdpi")
+@Config(sdk = [36], qualifiers = "w411dp-h1400dp-xhdpi", application = android.app.Application::class)
 class ScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
-    @Before fun zone() = TimeZone.setDefault(TimeZone.getTimeZone("Europe/London"))
+    @Before fun setUp() {
+        TimeZone.setDefault(TimeZone.getTimeZone("Europe/London"))
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        android.provider.Settings.System.putString(context.contentResolver, android.provider.Settings.System.TIME_12_24, "24")
+    }
 
     private val window = QuietWindow(
         start = Instant.parse("2026-12-11T15:33:00Z"),
@@ -48,11 +52,17 @@ class ScreenshotTest {
         days = listOf(LocalDate.of(2026, 12, 12)),
     )
 
-    private fun ui(plan: Plan, modeOn: Boolean = false, problems: List<Problem> = emptyList(), settings: Settings = Settings()) = UiState(
+    private fun ui(
+        plan: Plan,
+        modeOn: Boolean = false,
+        problems: List<Problem> = emptyList(),
+        settings: Settings = Settings(),
+        offerNotifications: Boolean = true,
+    ) = UiState(
         hasAccess = true, automatic = true, modeOn = modeOn, plan = plan,
         placeName = "near Golders Green", placeSource = AppPrefs.PlaceSource.CURRENT_LOCATION,
         placeUpdated = Instant.now(), lockedPlaceName = null, zoneMismatch = false,
-        offerTravelReminders = true, disabledInSettings = false,
+        offerTravelReminders = offerNotifications, disabledInSettings = false,
         log = listOf(
             EventLog.Entry(Instant.parse("2026-12-10T12:02:00Z"), "Alarm went off"),
             EventLog.Entry(Instant.parse("2026-12-10T12:02:01Z"), "App turned the mode off"),
@@ -91,7 +101,7 @@ class ScreenshotTest {
                     { NavRow(R.drawable.ic_info, "About", "Privacy, contact and licences") {} },
                 ),
             )
-            Text("Shabbat Silent 0.9.0", style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
+            Text("Shabbat Silent 1.0.0", style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
         }
     }
 
@@ -134,11 +144,28 @@ class ScreenshotTest {
 
     @Test fun reliability() = shot("reliability") { ReliabilityScreen(listOf(Problem.MayBePaused, Problem.BatteryOptimised)) {} }
 
-    @Test fun about() = shot("about") { AboutScreen("0.9.0") {} }
+    @Test fun about() = shot("about") { AboutScreen("1.0.0") {} }
 
-    @Test @Config(qualifiers = "+night") fun aboutDark() = shot("about_dark") { AboutScreen("0.9.0") {} }
+    @Test @Config(qualifiers = "+night") fun aboutDark() = shot("about_dark") { AboutScreen("1.0.0") {} }
 
     @Test fun activity() = shot("activity") { RecentActivityScreen(ui(upcoming).log) {} }
 
     @Test fun cities() = shot("cities") { CityPicker({}, {}) }
+
+    // Store screenshots: the screen alone at 3x, framed with a caption by docs/play-store/frame.js.
+
+    @Test @Config(qualifiers = "w392dp-h1400dp-xxhdpi")
+    fun storeUpcoming() = shot("store_1_upcoming") { Main(ui(upcoming, offerNotifications = false)) }
+
+    @Test @Config(qualifiers = "w392dp-h1400dp-night-xxhdpi")
+    fun storeDuringDark() = shot("store_2_during_dark") { Main(ui(during, modeOn = true, offerNotifications = false)) }
+
+    @Test @Config(qualifiers = "w392dp-h1400dp-xxhdpi")
+    fun storeCustoms() = shot("store_3_customs") { CustomsScreen(Settings(earlyShabbat = LocalTime.of(19, 15)), LocalTime.of(19, 15), {}, {}) }
+
+    @Test @Config(qualifiers = "w392dp-h1400dp-xxhdpi")
+    fun storeCities() = shot("store_4_cities") { CityPicker({}, {}) }
+
+    @Test @Config(qualifiers = "w392dp-h1400dp-night-xxhdpi")
+    fun storeAboutDark() = shot("store_5_about_dark") { AboutScreen("1.0.0") {} }
 }
