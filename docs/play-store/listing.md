@@ -48,6 +48,10 @@ Modes with its own candle icon.
 Times are calculated, not taken from your community's calendar. Check them against your
 local calendar, and ask your rabbi if in doubt.
 
+Disclaimer: Shabbat Silent accepts no responsibility for any notifications you miss. That's
+rather the point. But if your phone rings during your Shabbat afternoon shloff, please blame
+Android, then email us so we can fix it.
+
 ## Category
 
 Lifestyle
