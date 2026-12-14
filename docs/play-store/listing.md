@@ -15,6 +15,11 @@ Silences your phone automatically from candle lighting to havdalah.
 Shabbat Silent turns on a "Shabbat" mode at candle lighting and turns it off at havdalah,
 every week, without you touching your phone.
 
+Better than switching to silent: you choose who can still get through (like your mother?).
+Better than turning your phone off: your alarm still works, someone who calls twice in a row
+still gets through in an emergency, and your phone comes back by itself after havdalah. One
+less thing to do before Shabbat starts.
+
 HOW IT WORKS
 • Times are calculated on your phone for where you are, or for a city you choose.
 • At candle lighting, your phone goes quiet using Android's own Modes (Do Not Disturb).
